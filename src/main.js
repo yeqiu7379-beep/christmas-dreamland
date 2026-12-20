@@ -668,8 +668,36 @@ class ChristmasDreamland {
     this.cards.start();
     this.after(1.6, () => this.ui.toast('欢迎来到圣诞梦境 · 点击广场的巨松、木屋，或雪地里的微光', { icon: '✦', duration: 5200 }));
     this.after(7.5, () => { if (!this.world.tree.isLit && this.entered) this.ui.toast('广场中央的巨松仍在等待第一束光——去点亮它吧', { icon: '✦', duration: 4600 }); });
-    this.after(11, () => { if (this.entered && !this._cardTipShown) { this._cardTipShown = true; this.ui.toast('巨松上可以挂心愿卡片——点底部「卡片」写一张，别人也能看见', { icon: '✎', duration: 5600 }); } });
+    this.after(11, () => { if (this.entered && !this._cardTipShown) { this._cardTipShown = true; this.ui.toast('巨松上可以挂心愿卡片——点「卡片」写一张，别人也能看见', { icon: '✎', duration: 5600 }); } });
     this.after(16, () => this.ui.fadeHintbar());
+  }
+
+  /** Human-readable area name shown in the bottom-left HUD readout. */
+  _areaName() {
+    if (this.world.inCabin) return '壁炉小屋';
+    const t = this.interaction.target;
+    const x = t.x, z = t.z;
+    const L = LAYOUT;
+    const dk = L.dock;
+    if (Math.abs(x - dk.x) < dk.width * 0.5 + 1.7 && z > dk.zStart - 1.4 && z < dk.zEnd + 1.0) return '冰湖栈道';
+    const lake = L.lake;
+    const lx = (x - lake.x) / (lake.rx * 1.2);
+    const lz = (z - lake.z) / (lake.rz * 1.3);
+    if (lx * lx + lz * lz < 1) return '冰湖湖畔';
+    const near = (s, r) => Math.hypot(x - s.x, z - s.z) < r;
+    if (near(L.specials.workshop, 8.6)) return '圣诞老人工作室';
+    if (near(L.specials.giftshop, 9.4)) return '圣诞礼品店';
+    if (near(L.specials.cabin, 8.6)) return '壁炉小屋门前';
+    const r = Math.hypot(x, z);
+    if (r < 15.2) return '中央广场';
+    for (const road of L.roads) {
+      const a = (road.deg * Math.PI) / 180;
+      const ux = Math.cos(a), uz = Math.sin(a);
+      const along = x * ux + z * uz;
+      const across = Math.abs(-x * uz + z * ux);
+      if (along > road.start - 1 && along < road.end + 1 && across < road.width * 0.5 + 1.6) return '雪松小径';
+    }
+    return '林间雪径';
   }
 
   // ============================================================
@@ -766,6 +794,7 @@ class ChristmasDreamland {
     if (this._uiTimer <= 0) {
       this._uiTimer = 0.3;
       if (this.ui.activePanel === 'weather') this.syncWeatherUI(false);
+      this.ui.setLocation(this._areaName());
     }
 
     this.sm.render(dt, this.t);

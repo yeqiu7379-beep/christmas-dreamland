@@ -17,8 +17,8 @@ const PANEL_META = {
 };
 
 const HINT_OUTDOOR = {
-  desktop: '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 漫游</span><i></i><span><kbd>Shift</kbd> 疾行</span><i></i><span>拖拽 旋转视角</span><i></i><span>滚轮 远近</span><i></i><span>点击 与场景互动</span>',
-  touch: '<span>左下摇杆 漫游</span><i></i><span>拖动 旋转视角</span><i></i><span>双指 缩放</span><i></i><span>轻点 与场景互动</span>',
+  desktop: '拖拽环顾 · 滚轮缩放 · WASD 漫游 · 点击场景互动',
+  touch: '单指拖动环顾 · 双指缩放 · 轻点场景互动',
 };
 const INTRO_FOOT = {
   desktop: '建议佩戴耳机 · 鼠标拖拽旋转视角 · WASD 漫游小镇',
@@ -64,6 +64,9 @@ export class UIController {
     this.elChipGiftsText = $('chipGiftsText');
     this.elChipWeather = $('chipWeather');
     this.elHintbar = $('hintbar');
+    this.elLocName = $('locName');
+    this._location = this.elLocName ? this.elLocName.textContent : '中央广场';
+    this._weatherText = this.elChipWeatherText ? this.elChipWeatherText.textContent : '';
     this.elIntroFoot = document.querySelector('.intro-foot');
     this.isTouch = false;
     this._inCabin = false;
@@ -79,8 +82,13 @@ export class UIController {
     this.elPanelClose = $('panelClose');
     this.bodies = Array.from(document.querySelectorAll('.panel-body'));
 
-    this.elDock.querySelectorAll('.dock-btn').forEach((btn) => {
-      btn.addEventListener('click', () => this.togglePanel(btn.dataset.panel));
+    this.elDockBtns = Array.from(this.elDock.querySelectorAll('.dock-btn'));
+    this.elRoamBtn = this.elDock.querySelector('.dock-btn[data-panel="roam"]');
+    this.elDockBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (btn.dataset.panel === 'roam') this.closePanel();
+        else this.togglePanel(btn.dataset.panel);
+      });
     });
     this.elPanelClose.addEventListener('click', () => this.closePanel());
 
@@ -303,14 +311,23 @@ export class UIController {
     this.elPrompt.classList.remove('is-hidden');
   }
 
-  setWeatherChip(text) { this.elChipWeatherText.textContent = text; }
+  setWeatherChip(text) {
+    this._weatherText = text;
+    if (!this._inCabin) this.elChipWeatherText.textContent = text;
+  }
+  setLocation(name) {
+    if (!this.elLocName || !name || name === this._location) return;
+    this._location = name;
+    this.elLocName.textContent = name;
+  }
   pulseChip(el) {
+    if (!el) return;
     el.classList.remove('pulse');
     void el.offsetWidth;
     el.classList.add('pulse');
   }
   setGiftChip(found, total) {
-    this.elChipGiftsText.textContent = `${found} / ${total}`;
+    this.elChipGiftsText.textContent = `${found}/${total}`;
     this.pulseChip(this.elChipGifts);
   }
   fadeHintbar() { this.elHintbar.classList.add('is-faded'); }
@@ -319,19 +336,22 @@ export class UIController {
     this.isTouch = !!on;
     document.body.classList.toggle('is-touch', this.isTouch);
     if (this.elIntroFoot) this.elIntroFoot.textContent = this.isTouch ? INTRO_FOOT.touch : INTRO_FOOT.desktop;
-    if (!this._inCabin) this.elHintbar.innerHTML = this.isTouch ? HINT_OUTDOOR.touch : HINT_OUTDOOR.desktop;
+    if (!this._inCabin) this.elHintbar.textContent = this.isTouch ? HINT_OUTDOOR.touch : HINT_OUTDOOR.desktop;
   }
   setInCabin(on) {
     this._inCabin = !!on;
     document.body.classList.toggle('in-cabin', this._inCabin);
     this.elExitBar.classList.toggle('is-hidden', !on);
     if (on) {
+      this.setLocation('壁炉小屋');
+      this.elChipWeatherText.textContent = '炉火正暖 · 温暖如春';
       this.elHintbar.textContent = this.isTouch
-        ? '壁炉小屋 · 左下摇杆在屋内行走 · 轻点圣诞袜、壁炉或木门'
-        : '壁炉小屋 · WASD 在屋内行走 · 点击圣诞袜、壁炉或木门';
+        ? '摇杆在屋内行走 · 轻点圣诞袜、壁炉或木门'
+        : 'WASD 在屋内行走 · 点击圣诞袜、壁炉或木门';
       this.elHintbar.classList.remove('is-faded');
     } else {
-      this.elHintbar.innerHTML = this.isTouch ? HINT_OUTDOOR.touch : HINT_OUTDOOR.desktop;
+      this.elChipWeatherText.textContent = this._weatherText;
+      this.elHintbar.textContent = this.isTouch ? HINT_OUTDOOR.touch : HINT_OUTDOOR.desktop;
       this.elHintbar.classList.add('is-faded');
     }
   }
@@ -352,7 +372,7 @@ export class UIController {
     this.elPanel.classList.remove('is-hidden');
     this.elPanel.setAttribute('aria-hidden', 'false');
     document.body.classList.add('panel-open');
-    this.elDock.querySelectorAll('.dock-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.panel === tab));
+    this.elDockBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.panel === tab));
     this.h.onPanelOpen && this.h.onPanelOpen(tab);
     this.h.onUiSound && this.h.onUiSound('panel');
   }
@@ -362,7 +382,7 @@ export class UIController {
     this.elPanel.classList.add('is-hidden');
     this.elPanel.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('panel-open');
-    this.elDock.querySelectorAll('.dock-btn').forEach((b) => b.classList.remove('is-active'));
+    this.elDockBtns.forEach((b) => b.classList.toggle('is-active', b === this.elRoamBtn));
     this.h.onPanelClose && this.h.onPanelClose();
   }
 

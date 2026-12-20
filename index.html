@@ -51,21 +51,15 @@
     <!-- ============ HUD ============ -->
     <div id="hud" class="hud is-hidden">
       <header class="hud-top">
-        <div class="brand glass-soft">
-          <svg class="brand-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.6 5.9 6.4.6-4.8 4.3 1.4 6.3L12 16.5 6.4 19.7 7.8 13.4 3 9.1l6.4-.6z"/></svg>
+        <div class="brand" aria-label="Christmas Dreamland 圣诞梦境">
+          <svg class="brand-mark" viewBox="0 0 44 44" aria-hidden="true">
+            <path d="M21 5L24.25 17.75L37 21L24.25 24.25L21 37L17.75 24.25L5 21L17.75 17.75Z"/>
+            <path class="spark" d="M38.5 4.5v6M35.5 7.5h6"/>
+            <path class="spark" d="M39 31v3.6M37.2 32.8h3.6"/>
+          </svg>
           <div class="brand-text">
             <strong>Christmas Dreamland</strong>
-            <span>圣 诞 梦 境</span>
-          </div>
-        </div>
-        <div class="hud-chips">
-          <div class="chip glass-soft" id="chipWeather" title="当前天气">
-            <svg viewBox="0 0 24 24" class="ico"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></svg>
-            <span id="chipWeatherText">小雪</span>
-          </div>
-          <div class="chip glass-soft" id="chipGifts" title="已找到的神秘礼物">
-            <svg viewBox="0 0 24 24" class="ico"><rect x="3.5" y="9" width="17" height="11.5" rx="1.5"/><path d="M3.5 13h17M12 9v11.5M12 9c-2.2 0-4.4-.7-4.4-2.6C7.6 4.9 9 4.4 10 4.9c1.2.6 2 2.3 2 4.1zm0 0c2.2 0 4.4-.7 4.4-2.6 0-1.5-1.4-2-2.4-1.5-1.2.6-2 2.3-2 4.1z"/></svg>
-            <span id="chipGiftsText">0 / 6</span>
+            <span class="brand-sub">圣诞梦境<i></i><em>DREAMLAND / 01</em></span>
           </div>
         </div>
       </header>
@@ -79,42 +73,46 @@
 
       <div id="toastWrap" class="toast-wrap" aria-live="polite"></div>
 
-      <div class="hud-bottom">
-        <div class="hintbar glass-soft" id="hintbar">
-          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 漫游</span>
-          <i></i><span><kbd>Shift</kbd> 疾行</span>
-          <i></i><span>拖拽 旋转视角</span>
-          <i></i><span>滚轮 远近</span>
-          <i></i><span>点击 与场景互动</span>
-        </div>
-
-        <nav class="dock glass" id="dock" aria-label="功能面板">
-          <button class="dock-btn" data-panel="tree" title="圣诞树">
-            <svg viewBox="0 0 24 24" class="ico"><path d="M12 2.8l4.2 5.6h-2.3l3.4 5.1h-2.6l3.8 5.6H5.5l3.8-5.6H6.7l3.4-5.1H7.8z"/><path d="M12 19.1v2.6"/></svg>
-            <span>圣诞树</span>
-          </button>
-          <button class="dock-btn" data-panel="cards" title="心愿卡片">
-            <svg viewBox="0 0 24 24" class="ico"><rect x="3" y="6.4" width="18" height="13" rx="2.4"/><path d="M8.2 3.4L12 6.6l3.8-3.2M7 12.4h10M7 15.6h6.4"/></svg>
-            <span>卡片</span>
-          </button>
-          <button class="dock-btn" data-panel="weather" title="天气">
-            <svg viewBox="0 0 24 24" class="ico"><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4M18.7 5.3L5.3 18.7"/></svg>
-            <span>风雪</span>
-          </button>
-          <button class="dock-btn" data-panel="gifts" title="神秘礼物">
-            <svg viewBox="0 0 24 24" class="ico"><rect x="3.5" y="9" width="17" height="11.5" rx="1.5"/><path d="M3.5 13h17M12 9v11.5M12 9c-2.2 0-4.4-.7-4.4-2.6C7.6 4.9 9 4.4 10 4.9c1.2.6 2 2.3 2 4.1zm0 0c2.2 0 4.4-.7 4.4-2.6 0-1.5-1.4-2-2.4-1.5-1.2.6-2 2.3-2 4.1z"/></svg>
-            <span>礼物</span>
-          </button>
-          <button class="dock-btn" data-panel="music" title="音乐">
-            <svg viewBox="0 0 24 24" class="ico"><path d="M9 18.2V5.6l10-2v12.6"/><circle cx="6.6" cy="18.2" r="2.4"/><circle cx="16.6" cy="16.2" r="2.4"/></svg>
-            <span>音乐</span>
-          </button>
-          <button class="dock-btn" data-panel="settings" title="设置">
-            <svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="3.1"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8"/></svg>
-            <span>设置</span>
-          </button>
-        </nav>
+      <div class="hud-info">
+        <p class="info-main">
+          <span class="info-loc" id="locName">中央广场</span>
+          <span class="info-sep">/</span>
+          <span class="info-weather" id="chipWeather" title="当前天气"><span id="chipWeatherText">中雪 · 西北风</span></span>
+        </p>
+        <p class="info-hint" id="hintbar">拖拽环顾 · 滚轮缩放 · WASD 漫游 · 点击场景互动</p>
       </div>
+
+      <nav class="dock glass" id="dock" aria-label="功能面板">
+        <button class="dock-btn is-active" data-panel="roam" title="漫游">
+          <svg viewBox="0 0 24 24" class="ico"><path d="M20 4.5L10.5 20l-2.2-6.3L2 11.4z"/><path d="M20 4.5l-9.5 9.2"/></svg>
+          <span>漫游</span>
+        </button>
+        <button class="dock-btn" data-panel="tree" title="圣诞树">
+          <svg viewBox="0 0 24 24" class="ico"><path d="M12 2.8l4.2 5.6h-2.3l3.4 5.1h-2.6l3.8 5.6H5.5l3.8-5.6H6.7l3.4-5.1H7.8z"/><path d="M12 19.1v2.6"/></svg>
+          <span>装饰</span>
+        </button>
+        <button class="dock-btn" data-panel="cards" title="心愿卡片">
+          <svg viewBox="0 0 24 24" class="ico"><rect x="3.2" y="6.6" width="17.6" height="13" rx="2.2"/><path d="M8.2 3.6L12 6.7l3.8-3.1M7.2 12.4h9.6M7.2 15.6h6"/></svg>
+          <span>卡片</span>
+        </button>
+        <button class="dock-btn" data-panel="weather" title="风雪">
+          <svg viewBox="0 0 24 24" class="ico"><path d="M12 2.6v18.8M3.7 7.3l16.6 9.4M20.3 7.3L3.7 16.7M9.6 4.4L12 6.6l2.4-2.2M9.6 19.6L12 17.4l2.4 2.2"/></svg>
+          <span>风雪</span>
+        </button>
+        <button class="dock-btn" data-panel="gifts" id="chipGifts" title="礼物">
+          <svg viewBox="0 0 24 24" class="ico"><rect x="3.5" y="9" width="17" height="11.5" rx="1.5"/><path d="M3.5 13h17M12 9v11.5M12 9c-2.2 0-4.4-.7-4.4-2.6C7.6 4.9 9 4.4 10 4.9c1.2.6 2 2.3 2 4.1zm0 0c2.2 0 4.4-.7 4.4-2.6 0-1.5-1.4-2-2.4-1.5-1.2.6-2 2.3-2 4.1z"/></svg>
+          <span>礼物</span>
+          <em class="dock-badge" id="chipGiftsText">0/6</em>
+        </button>
+        <button class="dock-btn" data-panel="music" title="音乐">
+          <svg viewBox="0 0 24 24" class="ico"><path d="M9 18.2V5.6l10-2v12.6"/><circle cx="6.6" cy="18.2" r="2.2"/><circle cx="16.6" cy="16.2" r="2.2"/></svg>
+          <span>音乐</span>
+        </button>
+        <button class="dock-btn" data-panel="settings" title="设置">
+          <svg viewBox="0 0 24 24" class="ico"><path d="M4 7.5h7M15 7.5h5M4 16.5h3M11 16.5h9"/><circle cx="13" cy="7.5" r="2"/><circle cx="9" cy="16.5" r="2"/></svg>
+          <span>设置</span>
+        </button>
+      </nav>
 
       <!-- ============ SIDE PANEL ============ -->
       <aside id="panel" class="panel glass is-hidden" aria-hidden="true">
