@@ -1,44 +1,86 @@
 // ============================================================
 // Shared material registry — every building shares these so
 // merged geometry batches stay small and draw calls stay low.
-// Phase A: realistic materials (wood grain, ashlar stone, kiln brick,
-// weathered shingles, frosted needles, wet plaza, glowing panes …)
+//
+// Phase A2 (realistic material pass):
+//   Architecture, ground and snow now use CC0 photo-scanned PBR texture
+//   sets (Poly Haven: colour + tangent normal + AO/Roughness/Metal map),
+//   sampled through world-space box-projected UVs (see MeshBuilder) so
+//   every wall plank / plaster patch / roof slate keeps a consistent
+//   real-world scale (metres per tile in mat.userData.worldUV).
+//   Signs, windows, rugs, candy stripes … keep their own hand-made UVs.
 // ============================================================
 import * as THREE from 'three';
 
-export function createMaterials(tex) {
+export function createMaterials(tex, pbr) {
   const std = (o) => new THREE.MeshStandardMaterial(o);
+
+  /**
+   * Photo-scanned PBR material.
+   *  slot   key inside pbr (see PbrTextures.js)
+   *  opts   colour tint, roughness multiplier (× arm.G), normal strength,
+   *         ao intensity, envMapIntensity and tile size in metres
+   */
+  const pbrMat = (slot, opts = {}) => {
+    const s = pbr[slot];
+    const {
+      color = 0xffffff, roughness = 1.0, metalness = 0.0, normalScale = 1.0,
+      ao = 0.75, env = 0.7, tile = 2.0, roughTex = s.rough, ...rest
+    } = opts;
+    const m = std({
+      map: s.map,
+      color,
+      roughness,
+      metalness,
+      normalMap: s.normal,
+      normalScale: new THREE.Vector2(normalScale, normalScale),
+      roughnessMap: roughTex,
+      aoMap: s.arm || undefined,
+      aoMapIntensity: ao,
+      envMapIntensity: env,
+      ...rest,
+    });
+    m.userData.worldUV = tile;
+    m.userData.pbrSlot = slot;
+    return m;
+  };
+
+  // frozen lake ice: ambientCG Ice003 colour + normal + roughness (tiled 3×2 across the lake)
+  const iceMap = pbr.ice.map.clone(); iceMap.repeat.set(3, 2); iceMap.needsUpdate = true;
+  const iceNormal = pbr.ice.normal.clone(); iceNormal.repeat.set(3, 2); iceNormal.needsUpdate = true;
+  const iceRough = pbr.iceRough.rough.clone(); iceRough.repeat.set(3, 2); iceRough.needsUpdate = true;
 
   const M = {
     // --- snow & ground ---
-    snow: std({ color: 0xd6e2f7, roughness: 0.88, metalness: 0.0, bumpMap: tex.snowBump, bumpScale: 0.78 }),
-    snowRoof: std({ color: 0xe7f0ff, roughness: 0.84, metalness: 0.0, bumpMap: tex.snowBump, bumpScale: 0.45 }),
-    snowBright: std({ color: 0xf2f7ff, roughness: 0.78, bumpMap: tex.snowBump, bumpScale: 0.3 }),
-    shore: new THREE.MeshBasicMaterial({ map: tex.shore, transparent: true, opacity: 0.9, depthWrite: false, color: 0xdce8ff }),
+    snow: pbrMat('snow', { color: 0xcfdcf3, roughness: 0.95, normalScale: 1.15, ao: 0.6, env: 0.55, tile: 4.6 }),
+    snowRoof: pbrMat('snow', { color: 0xe4eeff, roughness: 0.92, normalScale: 0.95, ao: 0.6, env: 0.55, tile: 2.3 }),
+    snowBright: pbrMat('snow', { color: 0xf4f8ff, roughness: 0.86, normalScale: 0.6, ao: 0.5, env: 0.6, tile: 1.5 }),
+    shore: new THREE.MeshBasicMaterial({ map: tex.shore, transparent: true, opacity: 0.55, depthWrite: false, color: 0xd0dcf4 }),
     ice: new THREE.MeshPhysicalMaterial({
-      map: tex.ice, color: 0xaecbff, roughness: 0.065, metalness: 0.3,
-      bumpMap: tex.ice, bumpScale: 0.05,
-      clearcoat: 1.0, clearcoatRoughness: 0.045, envMapIntensity: 0.5,
+      map: iceMap, color: 0xa9c1ea,
+      normalMap: iceNormal, normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: iceRough, roughness: 1.0, metalness: 0.06,
+      clearcoat: 0.9, clearcoatRoughness: 0.055, envMapIntensity: 1.35,
     }),
     rock: std({ color: 0x505b70, roughness: 0.95, flatShading: true, bumpMap: tex.snowBump, bumpScale: 0.4 }),
     reed: std({ color: 0x4f4a2b, roughness: 0.92 }),
     cattail: std({ color: 0x5c3a22, roughness: 0.9 }),
 
-    // --- architecture ---
-    stone: std({ map: tex.stone, color: 0x7a839e, roughness: 0.93, bumpMap: tex.stone, bumpScale: 0.18 }),
-    stoneLight: std({ map: tex.stone, color: 0x919cba, roughness: 0.88, bumpMap: tex.stone, bumpScale: 0.14 }),
-    brick: std({ map: tex.brick, color: 0xcbb6ae, roughness: 0.9, bumpMap: tex.brick, bumpScale: 0.16 }),
-    plasterA: std({ map: tex.plasterA, roughness: 0.88, bumpMap: tex.plasterA, bumpScale: 0.05 }),
-    plasterB: std({ map: tex.plasterB, roughness: 0.88, bumpMap: tex.plasterB, bumpScale: 0.05 }),
-    plasterC: std({ map: tex.plasterC, roughness: 0.88, bumpMap: tex.plasterC, bumpScale: 0.05 }),
-    woodDark: std({ map: tex.woodDark, color: 0xd2c2b2, roughness: 0.8, bumpMap: tex.woodDark, bumpScale: 0.16 }),
-    woodMid: std({ map: tex.woodMid, color: 0xd4c2ae, roughness: 0.78, bumpMap: tex.woodMid, bumpScale: 0.16 }),
-    woodLight: std({ map: tex.woodLight, color: 0xe0d0bc, roughness: 0.76, bumpMap: tex.woodLight, bumpScale: 0.14 }),
-    // roofs: grayscale shingle texture is tinted by the material colour
-    roofSlate: std({ map: tex.shingle, color: 0x3d4a6b, roughness: 0.5, metalness: 0.2, bumpMap: tex.shingle, bumpScale: 0.22 }),
-    roofBurgundy: std({ map: tex.shingle, color: 0x99404f, roughness: 0.62, metalness: 0.08, bumpMap: tex.shingle, bumpScale: 0.22 }),
-    roofGreen: std({ map: tex.shingle, color: 0x3d7a6c, roughness: 0.6, metalness: 0.1, bumpMap: tex.shingle, bumpScale: 0.22 }),
-    roofBrown: std({ map: tex.shingle, color: 0x6e5245, roughness: 0.68, metalness: 0.05, bumpMap: tex.shingle, bumpScale: 0.22 }),
+    // --- architecture (photo-scanned PBR) ---
+    stone: pbrMat('stone', { color: 0xb9c2d8, roughness: 1.0, normalScale: 1.1, env: 0.55, tile: 2.6 }),
+    stoneLight: pbrMat('stone', { color: 0xd6deef, roughness: 1.0, normalScale: 0.9, env: 0.55, tile: 2.1 }),
+    brick: pbrMat('brick', { color: 0xd4c6be, roughness: 1.0, normalScale: 1.0, env: 0.5, tile: 1.5 }),
+    plasterA: pbrMat('plasterA', { color: 0xebe5da, roughness: 1.0, normalScale: 0.9, env: 0.5, tile: 3.8 }),
+    plasterB: pbrMat('plasterB', { color: 0xe4d8c4, roughness: 1.0, normalScale: 0.9, env: 0.5, tile: 3.8 }),
+    plasterC: pbrMat('plasterC', { color: 0xd3dcee, roughness: 1.0, normalScale: 0.9, env: 0.55, tile: 3.8 }),
+    woodDark: pbrMat('woodDark', { color: 0xd8cabc, roughness: 1.0, normalScale: 1.05, env: 0.5, tile: 1.45 }),
+    woodMid: pbrMat('woodMid', { color: 0xdccbb4, roughness: 1.0, normalScale: 1.0, env: 0.5, tile: 1.6 }),
+    woodLight: pbrMat('woodLight', { color: 0xe6d8c4, roughness: 1.0, normalScale: 0.95, env: 0.5, tile: 1.6 }),
+    // roofs: grey slate PBR set tinted by the material colour
+    roofSlate: pbrMat('roof', { color: 0x6f82ad, roughness: 0.92, metalness: 0.08, normalScale: 1.15, env: 0.9, tile: 1.9 }),
+    roofBurgundy: pbrMat('roof', { color: 0xa85a66, roughness: 0.95, metalness: 0.04, normalScale: 1.15, env: 0.7, tile: 1.9 }),
+    roofGreen: pbrMat('roof', { color: 0x55907f, roughness: 0.95, metalness: 0.05, normalScale: 1.15, env: 0.7, tile: 1.9 }),
+    roofBrown: pbrMat('roof', { color: 0x94715d, roughness: 0.95, metalness: 0.03, normalScale: 1.15, env: 0.7, tile: 1.9 }),
 
     // glowing panes: emissiveMap gives each window a warm core and dimmer corners
     windowWarm: std({ color: 0x3a230f, emissive: 0xffb055, emissiveIntensity: 2.3, emissiveMap: tex.windowGlow, roughness: 0.35 }),
@@ -47,20 +89,20 @@ export function createMaterials(tex) {
     windowNight: new THREE.MeshBasicMaterial({ map: tex.windowNight, toneMapped: true }),
 
     // --- metal & accents ---
-    gold: std({ color: 0xdfae55, roughness: 0.27, metalness: 0.92, emissive: 0x2a1a05, emissiveIntensity: 0.7 }),
+    gold: std({ color: 0xdfae55, roughness: 0.27, metalness: 0.92, emissive: 0x2a1a05, emissiveIntensity: 0.7, envMapIntensity: 1.3 }),
     goldGlow: std({ color: 0x6b4a18, emissive: 0xffc45e, emissiveIntensity: 1.85, roughness: 0.35, metalness: 0.6 }),
-    iron: std({ color: 0x15171e, roughness: 0.42, metalness: 0.85 }),
+    iron: std({ color: 0x15171e, roughness: 0.42, metalness: 0.85, envMapIntensity: 1.0 }),
     lampGlass: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.45, 1.72, 0.85), toneMapped: false }),
     lampGlassBlue: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 2.0, 2.8), toneMapped: false }),
     wire: std({ color: 0x0b0d14, roughness: 0.85 }),
-    glass: new THREE.MeshPhysicalMaterial({ color: 0xbfd8ff, roughness: 0.05, metalness: 0.0, transparent: true, opacity: 0.28, depthWrite: false }),
+    glass: new THREE.MeshPhysicalMaterial({ color: 0xbfd8ff, roughness: 0.05, metalness: 0.0, transparent: true, opacity: 0.28, depthWrite: false, envMapIntensity: 1.2 }),
 
     // --- nature ---
     pine1: std({ map: tex.pineNeedle, color: 0x234f3c, roughness: 0.93, bumpMap: tex.pineNeedle, bumpScale: 0.16 }),
     pine2: std({ map: tex.pineNeedle, color: 0x30664c, roughness: 0.93, bumpMap: tex.pineNeedle, bumpScale: 0.16 }),
     pine3: std({ map: tex.pineNeedle, color: 0x1c4234, roughness: 0.93, bumpMap: tex.pineNeedle, bumpScale: 0.16 }),
     pineFar: std({ color: 0xffffff, roughness: 1.0 }),
-    trunk: std({ map: tex.woodDark, color: 0x8d7f72, roughness: 0.95, bumpMap: tex.woodDark, bumpScale: 0.2 }),
+    trunk: pbrMat('bark', { color: 0x9a8b7d, roughness: 1.0, normalScale: 1.25, ao: 0.75, env: 0.35, tile: 1.15 }),
 
     // --- fabrics & interiors ---
     redFabric: std({ color: 0x7c2029, roughness: 0.88 }),
@@ -70,10 +112,10 @@ export function createMaterials(tex) {
     creamFabric: std({ color: 0xd8c8a8, roughness: 0.9 }),
     leather: std({ color: 0x5a2a22, roughness: 0.66 }),
     rug: std({ map: tex.rug, roughness: 0.96, bumpMap: tex.rug, bumpScale: 0.06 }),
-    woodFloor: std({ map: tex.woodFloor, roughness: 0.56, color: 0xcdbaa6, bumpMap: tex.woodFloor, bumpScale: 0.1 }),
-    woodWall: std({ map: tex.woodWall, roughness: 0.84, color: 0xcdbaa4, bumpMap: tex.woodWall, bumpScale: 0.12 }),
-    woodCeil: std({ map: tex.woodCeil, roughness: 0.86, color: 0xc0ac96, bumpMap: tex.woodCeil, bumpScale: 0.12 }),
-    darkStone: std({ color: 0x1c1a1c, roughness: 0.95 }),
+    woodFloor: pbrMat('woodMid', { color: 0xd2b898, roughness: 0.68, normalScale: 0.95, ao: 0.8, env: 0.7, tile: 2.5 }),
+    woodWall: pbrMat('woodMid', { color: 0xd6bfa4, roughness: 0.95, normalScale: 0.95, ao: 0.8, env: 0.4, tile: 1.8 }),
+    woodCeil: pbrMat('woodDark', { color: 0xcdb59b, roughness: 0.97, normalScale: 1.0, ao: 0.85, env: 0.35, tile: 2.0 }),
+    darkStone: pbrMat('stone', { color: 0x3a3f4f, roughness: 1.0, normalScale: 1.0, ao: 0.6, env: 0.4, tile: 1.2 }),
     ember: std({ color: 0x2a0d04, emissive: 0xff5a1a, emissiveIntensity: 1.15, roughness: 0.9 }),
     candle: std({ color: 0x7a6a50, emissive: 0xffcf80, emissiveIntensity: 1.8, roughness: 0.6 }),
     stripe: std({ map: tex.stripe, roughness: 0.7 }),
@@ -86,7 +128,7 @@ export function createMaterials(tex) {
     toyRed: std({ color: 0x9a2a30, roughness: 0.55 }),
     toyGreen: std({ color: 0x25553f, roughness: 0.55 }),
     toyBlue: std({ color: 0x2c4b86, roughness: 0.5 }),
-    toyGold: std({ color: 0xd0a04c, roughness: 0.35, metalness: 0.65 }),
+    toyGold: std({ color: 0xd0a04c, roughness: 0.35, metalness: 0.65, envMapIntensity: 1.2 }),
     toyCream: std({ color: 0xe4d6bc, roughness: 0.6 }),
     giftWrapWhite: std({ color: 0xffffff, roughness: 0.45, metalness: 0.15 }),
   };

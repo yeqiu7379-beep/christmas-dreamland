@@ -875,29 +875,15 @@ export function windowNightTexture(w = 256, h = 256, seed = 91) {
   return toTexture(c);
 }
 
-/** Build the texture registry once */
+/** Build the procedural texture registry once.
+ *  Phase A2: walls, ground, roofs, snow & ice now come from the photo-scanned
+ *  PBR sets (src/assets/pbrData.js) — only the hand-authored helpers below
+ *  are still painted on canvas (window glow, pine needles, rugs, signs …). */
 export function createTextures() {
-  const plaza = plazaTextures(1024, 31);
   return {
-    woodDark: woodTexture({ base: '#4b2f1b', dark: '#28170b', light: '#6b4828', planks: 5, seed: 5 }),
-    woodMid: woodTexture({ base: '#6b4526', dark: '#3a2413', light: '#8b6038', planks: 6, seed: 6 }),
-    woodLight: woodTexture({ base: '#9a6b3f', dark: '#6a4526', light: '#b98a56', planks: 7, seed: 9 }),
-    woodFloor: woodTexture({ base: '#6a4527', dark: '#3c2614', light: '#8a5e37', planks: 10, seed: 15 }),
-    woodWall: woodTexture({ base: '#7a5330', dark: '#452b16', light: '#9a6c42', planks: 7, seed: 16 }),
-    woodCeil: woodTexture({ base: '#5a3a20', dark: '#2e1c0e', light: '#7c5532', planks: 8, seed: 17 }),
-    plasterA: plasterTexture('#d9cbb0', 3),
-    plasterB: plasterTexture('#c8b294', 4),
-    plasterC: plasterTexture('#b6c0d1', 5),
-    brick: brickTexture(512, 73),
-    stone: stoneTexture(512, 77),
-    shingle: shingleTexture(512, 67),
     pineNeedle: pineTexture(256, 83),
     windowGlow: windowGlowTexture(128),
     snowBump: snowBumpTexture(512, 11),
-    path: pathTexture(21),
-    plaza: plaza.map,
-    plazaRough: plaza.rough,
-    ice: iceTextures(41),
     shore: lakeShoreTexture(16, 10, 43),
     dot: softDotTexture(128),
     glow: softDotTexture(128, 'rgba(255,255,255,1)', 'rgba(255,255,255,0.45)'),

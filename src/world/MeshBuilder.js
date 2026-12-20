@@ -1,6 +1,12 @@
 // ============================================================
 // MeshBuilder — batches many primitives per material and merges
 // them into a handful of meshes (big win for draw calls).
+//
+// Phase A2: materials flagged with `mat.userData.worldUV = tileMetres`
+// get world-space box-projected UVs (tri-planar style, baked once into
+// the merged static geometry). This lets photo-scanned PBR textures
+// tile at a constant, believable real-world scale on every box, gable
+// and roof, regardless of how the primitive was scaled in the factory.
 // ============================================================
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
@@ -25,6 +31,26 @@ function normalizeGeo(g) {
   return out;
 }
 
+/** Bake world-space box-projected UVs: uv = (metres along the dominant plane) / tile */
+export function projectBoxUV(g, tile) {
+  const pos = g.attributes.position;
+  const nor = g.attributes.normal;
+  const uv = g.attributes.uv;
+  if (!pos || !nor || !uv) return g;
+  const inv = 1 / (tile || 2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const nx = Math.abs(nor.getX(i)), ny = Math.abs(nor.getY(i)), nz = Math.abs(nor.getZ(i));
+    let u, v;
+    if (ny >= nx && ny >= nz) { u = x; v = z; }          // floors / roofs / snow caps
+    else if (nx >= nz) { u = z; v = y; }                  // east-west facing walls
+    else { u = x; v = y; }                                // north-south facing walls
+    uv.setXY(i, u * inv, v * inv);
+  }
+  uv.needsUpdate = true;
+  return g;
+}
+
 export class MeshBuilder {
   constructor() {
     this.batches = new Map();
@@ -38,6 +64,8 @@ export class MeshBuilder {
     _s.set(scale[0], scale[1], scale[2]);
     _m.compose(_p, _q, _s);
     const g = normalizeGeo(geo.clone().applyMatrix4(_m));
+    const tile = mat && mat.userData && mat.userData.worldUV;
+    if (tile) projectBoxUV(g, tile);
     let arr = this.batches.get(mat);
     if (!arr) { arr = []; this.batches.set(mat, arr); }
     arr.push(g);
@@ -46,6 +74,8 @@ export class MeshBuilder {
 
   /** Add an already-transformed geometry (must share position/normal/uv attrs) */
   addRaw(mat, geo) {
+    const tile = mat && mat.userData && mat.userData.worldUV;
+    if (tile) projectBoxUV(geo, tile);
     let arr = this.batches.get(mat);
     if (!arr) { arr = []; this.batches.set(mat, arr); }
     arr.push(geo);

@@ -28,8 +28,72 @@ export function walkHeight(x, z) {
   return terrainHeight(x, z);
 }
 
+/** Soft snow-creep mask for the plaza overlay (uv 0..1 spans the overlay disc).
+ *  Clear wet cobbles around the tree, organic snow drifts creeping in from the rim,
+ *  feathered to zero at the disc edge so no hard circular seam ever shows. */
+function plazaSnowMask(size = 512, seed = 311) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  const rnd = mulberry32(seed);
+  // a few "trampled clear" lanes radiating from the tree toward the doors
+  const lanes = [];
+  for (let i = 0; i < 4; i++) lanes.push({ a: rnd() * Math.PI * 2, w: 0.1 + rnd() * 0.07, r0: 0.14 + rnd() * 0.08 });
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const nx = (x / size) * 2 - 1, ny = (y / size) * 2 - 1;
+      const r = Math.hypot(nx, ny);          // 1.0 = plaza rim (overlay radius = R + 0.3 m)
+      const ang = Math.atan2(ny, nx);
+      // organic noisy edges for the snow creep (two octaves: big tongues + fine scallops)
+      const n1 = fbm(nx * 3.4 + 11.3, ny * 3.4 - 4.7, 3) - 0.5;
+      const n2 = fbm(nx * 9.0 - 2.2, ny * 9.0 + 6.1, 2) - 0.5;
+      // clear lanes take the snow away
+      let lane = 0;
+      for (const L of lanes) {
+        let da = Math.abs(ang - L.a); if (da > Math.PI) da = Math.PI * 2 - da;
+        const w = L.w * (0.5 + 1.0 * smoothstep(0.2, 0.85, r));
+        lane = Math.max(lane, smoothstep(w, 0.0, da) * smoothstep(L.r0, L.r0 + 0.18, r) * (1 - smoothstep(0.78, 0.92, r)));
+      }
+      // drift tongues licking in from the rim (strongest around r ~ 0.8 – 0.97)
+      let drift = smoothstep(0.62, 0.94, r + n1 * 0.3 + n2 * 0.09);
+      // solid snow collar right at the plaza rim so the cobble disc edge is fully hidden
+      const rim = smoothstep(0.925, 0.968, r);
+      // a handful of soft snow patches drifting across the middle
+      const patch = smoothstep(0.2, 0.34, fbm(nx * 2.2 - 5.6, ny * 2.2 + 1.9, 3) * smoothstep(0.35, 0.75, r) + 0.06) * 0.55;
+      let a = Math.max(drift, patch, rim);
+      a *= 1.0 - lane * 0.9;
+      // faint frost dusting between the cobbles everywhere in the middle
+      a = Math.max(a, (0.05 + 0.07 * smoothstep(0.25, 0.8, r)) * (1 - lane * 0.5));
+      // feather out to nothing just past the rim (over the open terrain snow, no step)
+      a *= 1.0 - smoothstep(0.985, 1.0, r);
+      a = clamp(a, 0, 1);
+      const i = (y * size + x) * 4;
+      // three.js alphaMap reads the GREEN channel (not the alpha channel),
+      // so store the snow amount as a greyscale colour.
+      const g = Math.round(a * 255);
+      d[i] = g; d[i + 1] = g; d[i + 2] = g; d[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.NoColorSpace;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
+
+function cloneTiled(t, rx, ry) {
+  const c = t.clone();
+  c.wrapS = c.wrapT = THREE.RepeatWrapping;
+  c.repeat.set(rx, ry);
+  c.needsUpdate = true;
+  return c;
+}
+
 export class Ground {
-  constructor(scene, M, tex) {
+  constructor(scene, M, tex, pbr) {
     this.group = new THREE.Group();
     this.group.name = 'Ground';
     scene.add(this.group);
@@ -49,6 +113,8 @@ export class Ground {
     const geo = new THREE.PlaneGeometry(size, size, seg, seg);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
+    const tuv = geo.attributes.uv;
+    const snowTile = (M.snow.userData && M.snow.userData.worldUV) || 4.5;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), z = pos.getZ(i);
       let y = terrainHeight(x, z);
@@ -56,6 +122,8 @@ export class Ground {
       const r = Math.hypot(x, z);
       if (r > 15) y += (fbm(x * 0.35, z * 0.35, 2) - 0.5) * 0.08;
       pos.setY(i, y);
+      // photo-scanned snow tiles at a constant real-world scale (metres per tile)
+      tuv.setXY(i, x / snowTile, z / snowTile);
     }
     geo.computeVertexNormals();
     const terrain = new THREE.Mesh(geo, M.snow);
@@ -65,33 +133,90 @@ export class Ground {
     this.terrain = terrain;
 
     // ---------- plaza ----------
-    // wet slate cobbles (glossy, per roughnessMap) dusted with snow (rough)
+    // wet photo-scanned cobbles: real colour + normal + baked wet roughness map
+    const R = LAYOUT.plazaRadius;
+    const cob = pbr.cobble;
+    const cobTile = 3.7;
+    const cobRep = (R * 2) / cobTile;
     const plazaMat = new THREE.MeshStandardMaterial({
-      map: tex.plaza, roughnessMap: tex.plazaRough, roughness: 1.0, metalness: 0.16, color: 0xeaf1ff,
-      bumpMap: tex.plaza, bumpScale: 0.55,
+      map: cloneTiled(cob.map, cobRep, cobRep),
+      normalMap: cloneTiled(cob.normal, cobRep, cobRep),
+      normalScale: new THREE.Vector2(0.8, 0.8),
+      roughnessMap: cloneTiled(pbr.cobbleWet.rough, cobRep, cobRep),
+      roughness: 1.0,
+      metalness: 0.12,
+      color: 0xb6c2da,
+      aoMap: cloneTiled(cob.arm, cobRep, cobRep),
+      aoMapIntensity: 0.8,
+      envMapIntensity: 0.95,
     });
-    const plaza = new THREE.Mesh(new THREE.CircleGeometry(LAYOUT.plazaRadius, 72), plazaMat);
+    const plaza = new THREE.Mesh(new THREE.CircleGeometry(R, 72), plazaMat);
     plaza.rotation.x = -Math.PI / 2;
     plaza.position.y = 0.06;
     plaza.receiveShadow = true;
     this.group.add(plaza);
-    // snow curb ring
-    const curb = new THREE.Mesh(new THREE.RingGeometry(LAYOUT.plazaRadius, LAYOUT.plazaRadius + 0.75, 72), M.snowRoof);
-    curb.rotation.x = -Math.PI / 2;
-    curb.position.y = 0.055;
-    curb.receiveShadow = true;
-    this.group.add(curb);
+    this.plaza = plaza;
 
-    // ---------- snow roads ----------
-    const roadTex = tex.path.clone();
-    roadTex.needsUpdate = true;
-    roadTex.repeat.set(1, 4.2);
-    const roadMat = new THREE.MeshStandardMaterial({
-      map: roadTex, roughness: 0.4, metalness: 0.06, color: 0xdde7fb,
-      bumpMap: tex.snowBump, bumpScale: 0.6,
+    // gilded inlay rings sunk just under the snow dusting
+    const inlayMat = new THREE.MeshStandardMaterial({
+      color: 0xd4a858, metalness: 0.55, roughness: 0.42, emissive: 0x3a2408, emissiveIntensity: 0.75, envMapIntensity: 1.3,
     });
+    for (const [r0, r1] of [[8.05, 8.13], [8.32, 8.37], [12.19, 12.26]]) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 120), inlayMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.066;
+      ring.receiveShadow = true;
+      this.group.add(ring);
+    }
+
+    // snow creeping in from the plaza rim onto the wet cobbles (no hard curb ring any more)
+    const ovR = R + 0.3;
+    const ovRep = (ovR * 2) / ((M.snowRoof.userData && M.snowRoof.userData.worldUV) || 2.3);
+    const mask = plazaSnowMask(512);
+    const overlayMat = new THREE.MeshStandardMaterial({
+      map: cloneTiled(pbr.snow.map, ovRep, ovRep),
+      normalMap: cloneTiled(pbr.snow.normal, ovRep, ovRep),
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughnessMap: cloneTiled(pbr.snow.rough, ovRep, ovRep),
+      roughness: 0.93,
+      color: 0xcfdcf3,
+      aoMap: cloneTiled(pbr.snow.arm, ovRep, ovRep),
+      aoMapIntensity: 0.6,
+      alphaMap: mask,
+      transparent: true,
+      depthWrite: false,
+      envMapIntensity: 0.55,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const overlay = new THREE.Mesh(new THREE.CircleGeometry(ovR, 72), overlayMat);
+    overlay.rotation.x = -Math.PI / 2;
+    overlay.position.y = 0.072;
+    overlay.receiveShadow = true;
+    overlay.renderOrder = 1;
+    this.group.add(overlay);
+    this.plazaSnow = overlay;
+
+    // ---------- snow roads (trampled, slightly icier snow track) ----------
+    const roadMat = new THREE.MeshStandardMaterial({
+      map: pbr.snow.map,
+      normalMap: pbr.snow.normal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: pbr.snow.rough,
+      roughness: 0.66,
+      metalness: 0.04,
+      color: 0xa9bbe0,
+      envMapIntensity: 1.0,
+    });
+    const roadTile = 2.9;
     for (const r of LAYOUT.roads) {
-      const road = new THREE.Mesh(new THREE.PlaneGeometry(r.width, r.end - r.start + 1.5), roadMat);
+      const rw = r.width, rl = r.end - r.start + 1.5;
+      const rg = new THREE.PlaneGeometry(rw, rl);
+      const ruv = rg.attributes.uv;
+      for (let i = 0; i < ruv.count; i++) ruv.setXY(i, ruv.getX(i) * (rw / roadTile), ruv.getY(i) * (rl / roadTile));
+      ruv.needsUpdate = true;
+      const road = new THREE.Mesh(rg, roadMat);
       road.rotation.x = -Math.PI / 2;
       road.rotation.z = Math.atan2(-r.x, -r.z); // align the road length with its radial direction
       road.position.set(r.x, 0.045, r.z);

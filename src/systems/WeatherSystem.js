@@ -6,9 +6,9 @@ import * as THREE from 'three';
 import { clamp, damp, mulberry32, TAU } from '../core/Utils.js';
 
 export const WEATHER_PRESETS = {
-  light: { label: '小雪', density: 0.28, windStrength: 0.16, speed: 0.8, size: 5.4, mist: 0.035 },
-  snow: { label: '中雪', density: 0.55, windStrength: 0.3, speed: 1.0, size: 6.2, mist: 0.055 },
-  blizzard: { label: '暴雪', density: 1.0, windStrength: 0.95, speed: 2.05, size: 7.2, mist: 0.1 },
+  light: { label: '小雪', density: 0.28, windStrength: 0.16, speed: 0.8, size: 2.5, mist: 0.035 },
+  snow: { label: '中雪', density: 0.55, windStrength: 0.3, speed: 1.0, size: 3.0, mist: 0.055 },
+  blizzard: { label: '暴雪', density: 1.0, windStrength: 0.95, speed: 2.05, size: 3.7, mist: 0.1 },
 };
 
 export const COMPASS_NAMES = ['北风', '东北风', '东风', '东南风', '南风', '西南风', '西风', '西北风'];
@@ -30,7 +30,7 @@ export class WeatherSystem {
     this.blizzardness = 0; // 0..1 smooth value for exposure/audio
 
     // target & current parameters
-    this.target = { density: 0.55, windStrength: 0.3, windAngle: 315, speed: 1.0, size: 6.2, mist: 0.055 };
+    this.target = { density: 0.55, windStrength: 0.3, windAngle: 315, speed: 1.0, size: 3.0, mist: 0.055 };
     this.cur = { ...this.target };
 
     // ---------- snow particles ----------
@@ -57,7 +57,7 @@ export class WeatherSystem {
       uDensity: { value: 0.55 },
       uWind: { value: new THREE.Vector2(0, 0) },
       uFall: { value: 1.6 },
-      uSize: { value: 6.2 },
+      uSize: { value: 3.0 },
       uPix: { value: Math.min(window.devicePixelRatio || 1, 2) },
       uFlutter: { value: 0.7 },
     };
@@ -85,10 +85,10 @@ export class WeatherSystem {
           vec4 mv = modelViewMatrix * vec4(world, 1.0);
           gl_Position = projectionMatrix * mv;
           float dist = max(1.0, -mv.z);
-          gl_PointSize = clamp(uSize * (0.55 + aSeed.y * 0.75) * vis * uPix * (58.0 / dist), 0.0, 62.0 * uPix);
+          gl_PointSize = clamp(uSize * (0.55 + aSeed.y * 0.75) * vis * uPix * (58.0 / dist), 0.0, 40.0 * uPix);
           // flakes drifting right in front of the lens turn into soft bokeh discs
-          vBokeh = 1.0 - smoothstep(1.4, 7.5, dist);
-          vAlpha = vis * smoothstep(0.5, 2.6, dist) * (1.0 - smoothstep(38.0, 62.0, dist)) * (0.62 + 0.38 * aSeed.z);
+          vBokeh = 1.0 - smoothstep(1.4, 6.5, dist);
+          vAlpha = vis * smoothstep(0.5, 2.6, dist) * (1.0 - smoothstep(38.0, 62.0, dist)) * (0.55 + 0.4 * aSeed.z);
         }`,
       fragmentShader: /* glsl */`
         precision highp float;
@@ -100,11 +100,11 @@ export class WeatherSystem {
           soft = soft * soft * (3.0 - 2.0 * soft);
           // bokeh: brighter rim + translucent centre for close flakes
           float rim = smoothstep(1.0, 0.78, d) * smoothstep(0.4, 0.78, d);
-          float a = mix(soft, soft * 0.42 + rim * 0.5, vBokeh * 0.85);
+          float a = mix(soft, soft * 0.30 + rim * 0.30, vBokeh * 0.8);
           if (a * vAlpha < 0.012) discard;
           vec3 col = mix(vec3(0.80, 0.87, 1.0), vec3(1.0, 0.97, 0.93), vTint);
           col = mix(col, vec3(1.0, 0.93, 0.82), vBokeh * 0.25);
-          gl_FragColor = vec4(col, a * vAlpha * 0.92);
+          gl_FragColor = vec4(col, a * vAlpha * 0.82);
         }`,
     });
     this.snow = new THREE.Points(geo, mat);

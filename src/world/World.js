@@ -14,10 +14,11 @@ import { CabinInterior } from '../entities/FireplaceCabin.js';
 import { VolumetricLights } from '../systems/VolumetricLights.js';
 
 export class World {
-  constructor(scene, { tex, M, light, interaction, particles }) {
+  constructor(scene, { tex, M, light, interaction, particles, pbr }) {
     this.scene = scene;
     this.tex = tex;
     this.M = M;
+    this.pbr = pbr;
     this.light = light;
     this.interaction = interaction;
     this.particles = particles;
@@ -27,7 +28,7 @@ export class World {
 
     // ---------- sky & ground ----------
     this.sky = new SkyDome(scene, light.moonDir);
-    this.ground = new Ground(scene, M, tex);
+    this.ground = new Ground(scene, M, tex, pbr);
 
     // ---------- hero tree ----------
     this.tree = new TreeSystem(scene, M, tex, light);

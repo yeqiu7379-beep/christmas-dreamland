@@ -16,11 +16,12 @@ export class LightManager {
     this.treeColor = new THREE.Color(0xffbe6e);
     this.quality = null;
 
-    // --- sky bounce (kept low so moonlight shadows stay deep & cinematic) ---
-    this.ambient = new THREE.AmbientLight(0x27396f, 0.52);
+    // --- sky bounce (kept low so moonlight shadows stay deep & cinematic;
+    //     the night-sky HDRI environment adds the cool sky sheen on top) ---
+    this.ambient = new THREE.AmbientLight(0x27396f, 0.34);
     scene.add(this.ambient);
 
-    this.hemi = new THREE.HemisphereLight(0x5b84ea, 0x0c1326, 0.58);
+    this.hemi = new THREE.HemisphereLight(0x5b84ea, 0x0c1326, 0.42);
     scene.add(this.hemi);
 
     // --- moon (cool key light) ---
@@ -136,8 +137,8 @@ export class LightManager {
     // global mood changes inside / outside
     const k = 1 - Math.exp(-3.2 * dt);
     const mTarget = this.isInterior ? 0.18 : 2.85;
-    const aTarget = this.isInterior ? 0.3 : 0.52;
-    const hTarget = this.isInterior ? 0.2 : 0.58;
+    const aTarget = this.isInterior ? 0.26 : 0.34;
+    const hTarget = this.isInterior ? 0.16 : 0.42;
     this.moon.intensity += (mTarget - this.moon.intensity) * k;
     this.ambient.intensity += (aTarget - this.ambient.intensity) * k;
     this.hemi.intensity += (hTarget - this.hemi.intensity) * k;

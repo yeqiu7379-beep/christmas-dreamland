@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { SceneManager, QUALITY_PRESETS } from './core/SceneManager.js';
 import { createTextures } from './core/Textures.js';
+import { loadPbrTextures, buildEnvironment } from './core/PbrTextures.js';
 import { createMaterials } from './world/Materials.js';
 import { LightManager } from './systems/LightManager.js';
 import { WeatherSystem, WEATHER_PRESETS, compassName } from './systems/WeatherSystem.js';
@@ -100,12 +101,18 @@ class ChristmasDreamland {
     if (this.prefs.shadows !== undefined) this.settings.shadows = this.prefs.shadows;
     if (this.prefs.bloom !== undefined) this.settings.bloom = this.prefs.bloom;
 
-    this.ui.setProgress(14, '研磨雪夜的色彩与木纹…');
+    this.ui.setProgress(12, '正在加载写实材质与夜空…');
+    await nextFrame();
+    this.pbr = await loadPbrTextures(
+      this.sm.renderer.capabilities.getMaxAnisotropy(),
+      (ratio) => this.ui.setProgress(12 + Math.round(ratio * 14), '正在加载写实材质与夜空…')
+    );
+    this.ui.setProgress(27, '研磨雪夜的色彩与木纹…');
     await nextFrame();
     this.tex = createTextures();
-    this.M = createMaterials(this.tex);
+    this.M = createMaterials(this.tex, this.pbr);
 
-    this.ui.setProgress(28, '点亮月光与街灯…');
+    this.ui.setProgress(34, '点亮月光与街灯…');
     await nextFrame();
     this.light = new LightManager(this.scene);
 
@@ -116,8 +123,15 @@ class ChristmasDreamland {
     this.interaction = new InteractionSystem(this.camera, canvas);
     this.audio = new AudioSystem();
     this.world = new World(this.scene, {
-      tex: this.tex, M: this.M, light: this.light, interaction: this.interaction, particles: this.particles,
+      tex: this.tex, M: this.M, pbr: this.pbr, light: this.light, interaction: this.interaction, particles: this.particles,
     });
+
+    // night-sky HDRI → image based lighting: cool sky sheen on wet cobbles, ice, gold & glass
+    this.envRT = buildEnvironment(this.sm.renderer, this.pbr.hdri);
+    this.scene.environment = this.envRT.texture;
+    this.envOutdoor = 0.42;
+    this.envInterior = 0.14;
+    this.scene.environmentIntensity = this.envOutdoor;
     this.outdoorFog = this.scene.fog;
     this.interiorFog = new THREE.FogExp2(0x150d08, 0.02);
     this.outdoorBg = new THREE.Color(0x070d20);
@@ -548,6 +562,7 @@ class ChristmasDreamland {
       this.ui.setInCabin(true);
       this.scene.fog = this.interiorFog;
       this.scene.background.copy(this.interiorBg);
+      this.scene.environmentIntensity = this.envInterior;
       this.sm.setExposure(1.02);
     });
     this.audio.sfx('toggleFire', { on: true });
@@ -565,6 +580,7 @@ class ChristmasDreamland {
       this.ui.setInCabin(false);
       this.scene.fog = this.outdoorFog;
       this.scene.background.copy(this.outdoorBg);
+      this.scene.environmentIntensity = this.envOutdoor;
       this.sm.setExposure(1.05);
     });
     this.audio.sfx('chime');
