@@ -48,8 +48,18 @@ function addWindow(b, M, base, dx, dy, ww, wh, o = {}) {
   const archR = ww / 2;
   const topY = dy + wh / 2;
 
+  // pick one of the five lived-in interior variants for this window's tone
+  // (deterministic per window position so re-builds stay identical)
+  let paneMat = mat;
+  const tone = mat && mat.userData ? mat.userData.winTone : null;
+  const pool = tone && M.windowVariants ? M.windowVariants[tone] : null;
+  if (pool) {
+    const hsh = Math.abs(Math.sin(base.x * 12.9898 + base.z * 78.233 + dx * 37.719 + dy * 17.131) * 43758.5453) % 1;
+    paneMat = pool[Math.floor(hsh * pool.length) % pool.length];
+  }
+
   // glass pane
-  place(b, mat, G.box, base, rotY, dx, dy, 0.03, ww, wh, 0.06);
+  place(b, paneMat, G.box, base, rotY, dx, dy, 0.03, ww, wh, 0.06);
 
   // side jambs + bottom rail
   place(b, frame, G.box, base, rotY, dx - ww / 2 - 0.08, dy, 0.08, 0.16, wh + 0.04, 0.2);
@@ -711,9 +721,9 @@ export function buildGiftShop(M) {
   const zf = d / 2 + 0.02;
   const F = { x: 0, y: 0, z: zf };
 
-  // big bright bay display window on ground floor right side
+  // big bright bay display window on ground floor right side (golden showcase interior)
   const wx = 1.2, wy = 2.25, ww = 3.8, wh = 1.95;
-  place(b, M.windowWarm, G.box, F, 0, wx, wy, 0.04, ww, wh, 0.06);
+  place(b, M.windowShop, G.box, F, 0, wx, wy, 0.04, ww, wh, 0.06);
   // wooden surround + mullions
   for (const dx of [-ww / 2 - 0.1, -ww / 6, ww / 6, ww / 2 + 0.1]) place(b, M.woodDark, G.box, F, 0, wx + dx, wy, 0.09, 0.13, wh + 0.36, 0.16);
   for (const dy of [-wh / 2 - 0.1, 0, wh / 2 + 0.1]) place(b, M.woodDark, G.box, F, 0, wx, wy + dy, 0.09, ww + 0.36, 0.13, 0.16);

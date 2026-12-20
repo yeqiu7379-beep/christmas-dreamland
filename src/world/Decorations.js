@@ -10,7 +10,7 @@ import { MeshBuilder } from './MeshBuilder.js';
 import { placeLocal as place, UNIT_GEO as G } from './BuildingFactory.js';
 import { terrainHeight } from './Ground.js';
 import { makeSmallFir, makeFarFirGeometry } from './FirBuilder.js';
-import { mulberry32, TAU } from '../core/Utils.js';
+import { mulberry32, TAU, fbm, clamp, smoothstep } from '../core/Utils.js';
 
 const D = Math.PI / 180;
 const LAKE = LAYOUT.lake;
@@ -399,43 +399,102 @@ export class Decorations {
     this.group.add(this.farForest, this.farSnow);
 
     // ============================================================
-    // 7. Distant snowy mountains (jittered ridges + snow caps)
+    // 7. Distant snowy mountains — sculpted multi-summit massifs with
+    //    wind-scoured snow streaks and moon-facing highlights. Painted
+    //    backdrop (unlit, vertex-coloured) so the peaks stay a calm
+    //    silhouette near the sky tone, never washed purple by town lights.
     // ============================================================
-    // painted backdrop: unlit so the peaks stay a calm silhouette near sky tone (no purple wash from town lights)
-    const mtnRock = new THREE.MeshBasicMaterial({ color: 0x1c2c58, fog: false });
-    const mtnSnow = new THREE.MeshBasicMaterial({ color: 0x3c558c, fog: false });
-    const mtns = new MeshBuilder();
-    const mtnDefs = [
-      [200, 262, 68, 112], [228, 278, 56, 98], [255, 268, 76, 122], [282, 282, 64, 108],
-      [305, 262, 52, 94], [330, 272, 70, 118], [356, 266, 50, 88], [20, 276, 62, 104],
-      [60, 286, 72, 126], [110, 280, 66, 112], [150, 266, 56, 98], [176, 276, 72, 118],
-    ];
-    // gentle, painterly ridge: soft lobes + a slightly leaning peak
-    const mkPeak = (seed, capOnly) => {
-      const g = new THREE.ConeGeometry(capOnly ? 0.49 : 1, capOnly ? 0.46 : 1, 12, 2);
-      const p = g.attributes.position;
-      for (let i = 0; i < p.count; i++) {
-        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-        const rad = Math.hypot(x, z);
-        const a = Math.atan2(z, x);
-        const k = 1 + 0.085 * Math.sin(a * 3 + seed) + 0.045 * Math.sin(a * 5 + seed * 1.7);
-        const lean = (1 - Math.min(1, rad / (capOnly ? 0.49 : 1))) * 0.09;
-        p.setXYZ(i, x * k + Math.cos(seed * 1.3) * lean, y, z * k + Math.sin(seed * 1.3) * lean);
+    {
+      const moonAzW = Math.atan2(-0.42, -0.76); // world bearing of the moon
+      const mPos = [], mCol = [];
+      const _c = new THREE.Color(), _s = new THREE.Color(), _h = new THREE.Color();
+      const addMassif = (o) => {
+        const { deg, r, h, w, depth = 0.85, seed, seg = 52, rings = 12, snowLine = 0.52, foot = 0.55, dark = 0, crag = 0.12 } = o;
+        const cRockLo = o.cRockLo ?? 0x14244c, cRockHi = o.cRockHi ?? 0x2c477a;
+        const cSnowLo = o.cSnowLo ?? 0x4d6898, cSnowHi = o.cSnowHi ?? 0x8ba8d6;
+        const cHaze = o.cHaze ?? 0x26437c, cDark = o.cDark ?? 0x0b1734;
+        const a0 = deg * D;
+        const cx = Math.cos(a0) * r, cz = Math.sin(a0) * r;
+        const rot = seed * 1.7;
+        // broad ridge crest: gentle main dome + a shoulder + a low knoll (never a needle spire)
+        const crest = (aw) => {
+          let c = 0.62;
+          c += 0.38 * Math.pow(0.5 + 0.5 * Math.cos(aw + seed * 2.2), 1.7);
+          c += 0.24 * Math.pow(0.5 + 0.5 * Math.cos(aw * 2.0 + seed * 4.3 + 1.1), 2.0);
+          c += 0.10 * Math.pow(0.5 + 0.5 * Math.cos(aw * 3.0 + seed * 6.1), 2.4);
+          return Math.min(1.06, c);
+        };
+        const P = [];
+        for (let j = 0; j <= rings; j++) {
+          const t = j / rings;                       // 0 crest → 1 base skirt
+          const vf = 1 - t;                          // 0 base → 1 crest
+          const row = [];
+          for (let i = 0; i <= seg; i++) {
+            const a = ((i % seg) / seg) * TAU;
+            const aw = a + rot;                      // world bearing of this radial
+            const cH = crest(aw);
+            // radial reach: elongated spurs, buttresses and crags
+            const spur = 1 + 0.18 * Math.sin(aw * 3.0 + seed * 2.9) + 0.09 * Math.sin(aw * 7.0 + seed * 5.3) + 0.045 * Math.sin(aw * 13.0 + seed);
+            const rg = fbm(Math.cos(aw) * 4.6 + seed, Math.sin(aw) * 4.6 + t * 2.6 + seed * 0.7) - 0.47;
+            const rr = Math.pow(t, 0.86) * spur * (0.84 + 0.16 * cH) * (1 + rg * crag * 2.0);
+            const px = cx + Math.cos(a) * rr * w * 0.5;
+            const pz = cz + Math.sin(a) * rr * w * 0.5 * depth;
+            // profile: rounded alpine ridge, gully ribs carved down the fall line
+            const gully = (fbm(Math.cos(aw) * 9.0 + seed * 1.7, Math.sin(aw) * 9.0 + t * 1.3 + seed) - 0.47) * crag * 1.3;
+            const py = Math.max(0.02, Math.pow(vf, 0.94) * cH * (1 + gully * 1.4)) * h - 4;
+            // ---- vertex colour ----
+            const side = 0.5 + 0.5 * Math.cos(aw - moonAzW); // 1 = slope turned toward the moon
+            // ridge-facet shading: flanks that drop away from the crest sit in shadow
+            const facet = clamp(0.5 + (crest(aw + 0.12) - crest(aw - 0.12)) * 1.7 * Math.min(1, t * 1.8), 0, 1);
+            const shade = clamp(side * 0.62 + facet * 0.38, 0, 1);
+            const n = fbm(Math.cos(aw) * 2.6 + seed * 1.1, Math.sin(aw) * 2.6 + t * 2.2 + seed);
+            const streak = fbm(Math.cos(aw) * 8.0 + seed * 0.7, Math.sin(aw) * 8.0 + t * 1.0);
+            const hf = clamp((py + 4) / h, 0, 1.3);
+            const sl = snowLine + (n - 0.47) * 0.40 - (streak - 0.47) * 0.28 + (0.5 - shade) * 0.16;
+            const sn = clamp(smoothstep(sl, sl + 0.22, hf) * smoothstep(0.30, 0.78, shade + 0.5 * (streak - 0.47)), 0, 1);
+            _c.setHex(cRockLo).lerp(_s.setHex(cRockHi), clamp(shade * 0.72 + 0.24 * n + (hf - 0.5) * 0.22, 0, 1));
+            _s.setHex(cSnowLo).lerp(_h.setHex(cSnowHi), clamp(shade * 0.8 + 0.2 * streak, 0, 1));
+            _c.lerp(_s, sn);
+            if (dark > 0) _c.lerp(_h.setHex(cDark), dark);
+            // atmospheric haze: melt the foot of the slope into horizon mist
+            _c.lerp(_h.setHex(cHaze), (1 - smoothstep(0.0, foot, vf)) * 0.8);
+            row.push([px, py, pz, _c.r, _c.g, _c.b]);
+          }
+          P.push(row);
+        }
+        const tri = (A, B, C) => {
+          mPos.push(A[0], A[1], A[2], B[0], B[1], B[2], C[0], C[1], C[2]);
+          mCol.push(A[3], A[4], A[5], B[3], B[4], B[5], C[3], C[4], C[5]);
+        };
+        for (let j = 0; j < rings; j++) {
+          for (let i = 0; i < seg; i++) {
+            const A = P[j][i], B = P[j][i + 1], C = P[j + 1][i], D2 = P[j + 1][i + 1];
+            tri(A, B, C); tri(B, D2, C);
+          }
+        }
+      };
+      // broad snow-dusted massifs ringing the horizon (low, wide & hazy behind the forest)
+      const mtnDefs = [
+        [200, 276, 62, 250], [230, 286, 52, 220], [257, 280, 70, 280], [284, 290, 58, 240],
+        [308, 278, 48, 210], [332, 284, 66, 270], [357, 278, 46, 205], [22, 284, 58, 236],
+        [60, 290, 70, 282], [110, 286, 62, 250], [150, 280, 52, 220], [176, 286, 66, 264],
+      ];
+      mtnDefs.forEach(([deg, r, h, w], i) => addMassif({ deg, r, h, w, depth: 0.74 + rnd() * 0.16, seed: 1.3 + i * 1.37, snowLine: 0.5 + rnd() * 0.05 }));
+      // lower, darker foothill ridges in front for depth
+      for (let i = 0; i < 10; i++) {
+        addMassif({
+          deg: 8 + i * 36 + (rnd() - 0.5) * 12, r: 186 + rnd() * 22, h: 22 + rnd() * 14, w: 160 + rnd() * 60,
+          depth: 0.72 + rnd() * 0.18, seed: 21.4 + i * 2.11, seg: 36, rings: 7, snowLine: 0.66, foot: 0.55, dark: 0.5, crag: 0.09,
+          cRockLo: 0x0f1d3e, cRockHi: 0x1c3563, cSnowLo: 0x3c5687, cSnowHi: 0x6d89b7, cHaze: 0x1e386b,
+        });
       }
-      g.computeVertexNormals();
-      return g;
-    };
-    const mtnBodies = [mkPeak(2.1, false), mkPeak(4.7, false)];
-    const mtnCaps = [mkPeak(2.1, true), mkPeak(4.7, true)];
-    mtnDefs.forEach(([deg, r, h, w], i) => {
-      const a = deg * D;
-      const asp = 0.75 + rnd() * 0.3;
-      const px = Math.cos(a) * r, pz = Math.sin(a) * r;
-      const rot = a * 1.7 + i;
-      mtns.add(mtnRock, mtnBodies[i % 2], [px, h * 0.5 - 4, pz], [0, rot, 0], [w, h, w * asp]);
-      mtns.add(mtnSnow, mtnCaps[i % 2], [px, h * 0.77 - 4, pz], [0, rot, 0], [w, h, w * asp]);
-    });
-    this.group.add(mtns.build({ castShadow: false, receiveShadow: false, name: 'Mountains' }));
+      const mg = new THREE.BufferGeometry();
+      mg.setAttribute('position', new THREE.Float32BufferAttribute(mPos, 3));
+      mg.setAttribute('color', new THREE.Float32BufferAttribute(mCol, 3));
+      const mtnMesh = new THREE.Mesh(mg, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }));
+      mtnMesh.name = 'Mountains';
+      this.group.add(mtnMesh);
+    }
 
     // ============================================================
     // 8. Snowmen (three charming sentinels)

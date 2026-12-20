@@ -50,6 +50,19 @@ export function createMaterials(tex, pbr) {
   const iceNormal = pbr.ice.normal.clone(); iceNormal.repeat.set(3, 2); iceNormal.needsUpdate = true;
   const iceRough = pbr.iceRough.rough.clone(); iceRough.repeat.set(3, 2); iceRough.needsUpdate = true;
 
+  // Window light: each tone (warm / bright / dim) comes with five lived-in
+  // interior variants (drapes, lamp, tree, bookshelf, lace) that BuildingFactory
+  // picks per window, so no two neighbours glow alike.
+  const makeWindowSet = (tone, emissive, intensity, color = 0x3a230f) => {
+    const base = std({ color, emissive, emissiveIntensity: intensity, emissiveMap: tex.windowGlow, roughness: 0.35 });
+    base.userData.winTone = tone;
+    const variants = tex.windowInterior.map((t) => std({ color, emissive, emissiveIntensity: intensity * 0.94, emissiveMap: t, roughness: 0.38 }));
+    return { base, variants };
+  };
+  const winWarm = makeWindowSet('warm', 0xffb86c, 1.95, 0x38230f);
+  const winBright = makeWindowSet('bright', 0xffcf92, 2.55, 0x38230f);
+  const winDim = makeWindowSet('dim', 0xffa356, 0.85, 0x2c1b0d);
+
   const M = {
     // --- snow & ground ---
     snow: pbrMat('snow', { color: 0xcfdcf3, roughness: 0.95, normalScale: 1.15, ao: 0.6, env: 0.55, tile: 4.6 }),
@@ -82,10 +95,19 @@ export function createMaterials(tex, pbr) {
     roofGreen: pbrMat('roof', { color: 0x55907f, roughness: 0.95, metalness: 0.05, normalScale: 1.15, env: 0.7, tile: 1.9 }),
     roofBrown: pbrMat('roof', { color: 0x94715d, roughness: 0.95, metalness: 0.03, normalScale: 1.15, env: 0.7, tile: 1.9 }),
 
-    // glowing panes: emissiveMap gives each window a warm core and dimmer corners
-    windowWarm: std({ color: 0x3a230f, emissive: 0xffb055, emissiveIntensity: 2.3, emissiveMap: tex.windowGlow, roughness: 0.35 }),
-    windowBright: std({ color: 0x3a230f, emissive: 0xffc878, emissiveIntensity: 3.3, emissiveMap: tex.windowGlow, roughness: 0.3 }),
-    windowDim: std({ color: 0x2c1b0d, emissive: 0xff9c4a, emissiveIntensity: 0.9, emissiveMap: tex.windowGlow, roughness: 0.4 }),
+    // glowing panes: emissiveMap gives each window a layered interior; the
+    // base (plain radial glow) is kept for fanlights & doors, the variants
+    // are grouped on M.windowVariants below for BuildingFactory's picker.
+    windowWarm: winWarm.base,
+    windowBright: winBright.base,
+    windowDim: winDim.base,
+    windowCurtain: winWarm.variants[0],
+    windowLamp: winWarm.variants[1],
+    windowTree: winWarm.variants[2],
+    windowShelf: winWarm.variants[3],
+    windowLace: winWarm.variants[4],
+    // gift-shop display bay: golden showcase with shelves, gifts & fairy bulbs
+    windowShop: std({ color: 0x3a230f, emissive: 0xffc478, emissiveIntensity: 1.5, emissiveMap: tex.windowShop, roughness: 0.34 }),
     windowNight: new THREE.MeshBasicMaterial({ map: tex.windowNight, toneMapped: true }),
 
     // --- metal & accents ---
@@ -155,6 +177,9 @@ export function createMaterials(tex, pbr) {
     toyCream: std({ color: 0xe4d6bc, roughness: 0.6 }),
     giftWrapWhite: std({ color: 0xffffff, roughness: 0.45, metalness: 0.15 }),
   };
+
+  // interior variants per window tone (see addWindow in BuildingFactory)
+  M.windowVariants = { warm: winWarm.variants, bright: winBright.variants, dim: winDim.variants };
 
   return M;
 }

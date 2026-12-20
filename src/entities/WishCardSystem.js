@@ -19,7 +19,7 @@ export const CARD_MAX_TEXT = 40;
 export const CARD_MAX_NAME = 12;
 export const CARD_ANON_NAME = '匿名旅人';
 
-const CARD_MAX_ON_TREE = 24;   // physical cards hanging on the tree (latest ones)
+const CARD_MAX_ON_TREE = 54;   // physical wish tags hanging on the tree (latest ones)
 const CARD_MAX_STORED = 150;   // cards kept in the shared document
 const CARD_POLL_MS = 25000;
 const CARD_RETRY_MS = 12000;
@@ -38,11 +38,14 @@ const FONT_TEXT = '"KaiTi","STKaiti","Kaiti SC","Songti SC","Noto Serif SC","Sim
 const FONT_SIGN = '"KaiTi","STKaiti","Kaiti SC","Songti SC","Noto Serif SC","SimSun",serif';
 const ACCENTS = ['#a8323c', '#2f6b4c', '#3c5c9e', '#b07d2c', '#7d4585', '#c2603c'];
 
-const CARD_W = 1.42;
-const CARD_H = CARD_W * (256 / 384);
-const STRING_LEN = 0.36;
+const CARD_W = 0.98;
+const CARD_H = CARD_W * (300 / 384);
+const STRING_LEN = 0.30;
 const TEX_W = 384;
-const TEX_H = 256;
+const TEX_H = 300;
+
+// Hanging slots per tier (index 0 = ground tier is skipped): 11+10+9+8+8+8 = 54
+const TIER_COUNTS = [0, 11, 10, 9, 8, 8, 8];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -118,6 +121,71 @@ function wrapLines(ctx, text, maxW) {
   return lines;
 }
 
+/** Static hanging layout for all 54 wish tags: every tier (1..6) carries two
+ *  staggered rows — an outer row whose tags dangle at the drooping bough
+ *  skirt, and a second row higher up the tier where the hull has narrowed,
+ *  so the tree reads as covered in many small layered paper tags.
+ *  The radial offset samples treeRadiusAt() along the whole hanging span
+ *  (string + paper) so tags never sink into branches, baubles or garland. */
+function buildSlots() {
+  const slots = [];
+  let idx = 0;
+  for (let k = 1; k < TIER_COUNTS.length; k++) {
+    const count = TIER_COUNTS[k];
+    const tier = TIERS[k];
+    const rows = [
+      { n: Math.ceil(count / 2), yBase: tier.baseY + 0.10, yJit: 0.16, aOff: 0.0 },        // outer skirt row
+      { n: Math.floor(count / 2), yBase: tier.baseY + 1.06, yJit: 0.24, aOff: Math.PI / 5 }, // inner, higher row
+    ];
+    for (let row = 0; row < rows.length; row++) {
+      const R = rows[row];
+      for (let i = 0; i < R.n; i++) {
+        const rnd = mulberry32(3100 + idx * 97);
+        const y = R.yBase + rnd() * R.yJit;
+        const a = (i / R.n) * TAU + k * 0.83 + R.aOff + (rnd() - 0.5) * 0.26;
+        // widest hull radius anywhere along the hanging card (top thread → paper bottom)
+        let hull = 0;
+        for (let s = 0; s <= 6; s++) {
+          hull = Math.max(hull, treeRadiusAt(y - 0.06 - (s / 6) * (STRING_LEN + CARD_H - 0.06)));
+        }
+        // 0.58 base clearance leaves room for baubles (+0.46) and the sway (±0.07)
+        const r = hull + 0.58 + rnd() * 0.10;
+        slots.push({
+          x: Math.cos(a) * r, y, z: Math.sin(a) * r, a,
+          yaw: Math.PI / 2 - a,
+          phase: rnd() * TAU,
+          tilt: (rnd() - 0.5) * 0.14,
+          accent: Math.floor(rnd() * ACCENTS.length),
+          scale: 0.84 + rnd() * 0.14,
+        });
+        idx++;
+      }
+    }
+  }
+  return slots;
+}
+
+function snowflake(ctx, x, y, r, color, alpha = 0.85, lw = 1.2) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI) / 3);
+    ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -r); ctx.stroke();
+    ctx.lineWidth = lw * 0.75;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.55); ctx.lineTo(r * 0.28, -r * 0.78);
+    ctx.moveTo(0, -r * 0.55); ctx.lineTo(-r * 0.28, -r * 0.78);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
 export class WishCardSystem {
   /**
    * @param {THREE.Scene} scene
@@ -155,6 +223,7 @@ export class WishCardSystem {
     ]);
 
     this._rnd = mulberry32(77123);
+    this._slots = buildSlots();
   }
 
   // ============================================================
@@ -430,27 +499,10 @@ export class WishCardSystem {
   // ============================================================
   // 3D cards on the tree
   // ============================================================
-  // 24 slots: 6 tiers (1..6, skipping the ground tier) × 4 cards around each tier.
-  // Cards hang just under the eave of a tier so the lower, recessed cone stays
-  // behind them — they read clearly from the plaza instead of sinking into foliage.
+  // 54 slots: tiers 1..6 × [11,10,9,8,8,8] tags, alternating between the
+  // outer bough skirt and a second row tucked a little higher among the tips.
   _slotLayout(slotIndex) {
-    const rnd = mulberry32(3100 + slotIndex * 97);
-    const tierIdx = 1 + (slotIndex % 6);
-    const around = Math.floor(slotIndex / 6); // 0..3
-    const tier = TIERS[tierIdx];
-    const y = tier.baseY + 0.16 + rnd() * 0.2;
-    const a = around * (TAU / 4) + tierIdx * 0.95 + (rnd() - 0.5) * 0.42;
-    // hang just outside the drooping bough skirt of this tier, visibly in front of the needles
-    const r = Math.max(tier.r + 0.42, treeRadiusAt(y) + 0.55) + rnd() * 0.12;
-    const scale = clamp(0.78 + r * 0.115, 0.86, 1.22);
-    return {
-      x: Math.cos(a) * r, y, z: Math.sin(a) * r, a,
-      yaw: Math.PI / 2 - a,
-      phase: rnd() * TAU,
-      tilt: (rnd() - 0.5) * 0.14,
-      accent: Math.floor(rnd() * ACCENTS.length),
-      scale,
-    };
+    return this._slots[slotIndex % this._slots.length];
   }
 
   _applyCards(list, animIds, allowAnim) {
@@ -510,11 +562,15 @@ export class WishCardSystem {
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
+    // 384×300 is not power-of-two: skip mipmaps so alpha-tested edges stay crisp
+    // on every GPU / software rasteriser (generated mips can corrupt with alphaTest)
+    texture.generateMipmaps = false;
+    texture.minFilter = THREE.LinearFilter;
     const material = new THREE.MeshStandardMaterial({
       map: texture,
       emissive: 0xffffff,
       emissiveMap: texture,
-      emissiveIntensity: 0.42,
+      emissiveIntensity: 0.46,
       roughness: 0.94,
       metalness: 0,
       transparent: true,
@@ -530,7 +586,8 @@ export class WishCardSystem {
     return { group: g, mesh, material, texture, card, slot, phase: slot.phase, appear: 1 };
   }
 
-  /** Paint one paper card (paper, ribbon frame, hole, wrapped text, signature). */
+  /** Paint one paper wish tag: ivory linen card, gilded double border, brass
+   *  eyelet, snowflake corners, delicate divider and a hand-written signature. */
   _paintCard(card, accentIdx) {
     const W = TEX_W, H = TEX_H;
     const canvas = document.createElement('canvas');
@@ -539,76 +596,108 @@ export class WishCardSystem {
     const accent = ACCENTS[accentIdx % ACCENTS.length];
     const rnd = mulberry32(hashStr(card.id) || 1);
 
-    // paper sheet with rounded corners
+    // paper sheet
     ctx.clearRect(0, 0, W, H);
-    roundPath(ctx, 5, 5, W - 10, H - 10, 24);
+    roundPath(ctx, 4, 4, W - 8, H - 8, 20);
     const paper = ctx.createLinearGradient(0, 0, 0, H);
-    paper.addColorStop(0, '#fdf5e2');
-    paper.addColorStop(0.55, '#f8ebd1');
-    paper.addColorStop(1, '#eedbb6');
+    paper.addColorStop(0, '#fffbf2');
+    paper.addColorStop(0.5, '#f9efdb');
+    paper.addColorStop(1, '#eeddbf');
     ctx.fillStyle = paper;
     ctx.fill();
 
-    // fibres + vignette (clipped to the sheet)
     ctx.save();
-    roundPath(ctx, 5, 5, W - 10, H - 10, 24);
+    roundPath(ctx, 4, 4, W - 8, H - 8, 20);
     ctx.clip();
-    for (let i = 0; i < 200; i++) {
-      ctx.fillStyle = `rgba(122,90,44,${(0.028 + rnd() * 0.05).toFixed(3)})`;
-      ctx.fillRect(rnd() * W, rnd() * H, 1 + rnd() * 8, 1);
+    // fine linen weave + fibres
+    for (let y = 0; y < H; y += 4) {
+      ctx.fillStyle = `rgba(120,88,44,${(0.018 + rnd() * 0.022).toFixed(3)})`;
+      ctx.fillRect(0, y, W, 1);
     }
-    const vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.22, W / 2, H / 2, H * 0.9);
+    for (let i = 0; i < 150; i++) {
+      ctx.fillStyle = `rgba(122,90,44,${(0.025 + rnd() * 0.045).toFixed(3)})`;
+      ctx.fillRect(rnd() * W, rnd() * H, 1 + rnd() * 7, 1);
+    }
+    // accent washes tucked into opposite corners + warm vignette
+    let wg = ctx.createRadialGradient(W, H, 0, W, H, H * 0.9);
+    wg.addColorStop(0, accent + '30'); wg.addColorStop(1, accent + '00');
+    ctx.fillStyle = wg; ctx.fillRect(0, 0, W, H);
+    wg = ctx.createRadialGradient(0, 0, 0, 0, 0, H * 0.8);
+    wg.addColorStop(0, accent + '1f'); wg.addColorStop(1, accent + '00');
+    ctx.fillStyle = wg; ctx.fillRect(0, 0, W, H);
+    const vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.24, W / 2, H / 2, H * 0.92);
     vg.addColorStop(0, 'rgba(255,255,255,0)');
-    vg.addColorStop(1, 'rgba(146,100,48,0.18)');
+    vg.addColorStop(1, 'rgba(146,100,48,0.20)');
     ctx.fillStyle = vg;
     ctx.fillRect(0, 0, W, H);
+    // faint warm glow around the eyelet
+    const eg = ctx.createRadialGradient(W / 2, 27, 0, W / 2, 27, 46);
+    eg.addColorStop(0, 'rgba(255,236,186,0.55)'); eg.addColorStop(1, 'rgba(255,236,186,0)');
+    ctx.fillStyle = eg; ctx.fillRect(0, 0, W, 80);
     ctx.restore();
 
-    // ribbon frame
-    roundPath(ctx, 13, 13, W - 26, H - 26, 18);
-    ctx.lineWidth = 3; ctx.strokeStyle = accent; ctx.stroke();
-    roundPath(ctx, 19.5, 19.5, W - 39, H - 39, 14);
-    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(176,125,44,0.6)'; ctx.stroke();
+    // gilded outer frame + accent inner hairline + dot row
+    const gold = ctx.createLinearGradient(0, 0, W, H);
+    gold.addColorStop(0, '#c79a45'); gold.addColorStop(0.3, '#f3dc9e');
+    gold.addColorStop(0.55, '#b98336'); gold.addColorStop(0.8, '#ecd28c'); gold.addColorStop(1, '#b98336');
+    roundPath(ctx, 10, 10, W - 20, H - 20, 15);
+    ctx.lineWidth = 2.6; ctx.strokeStyle = gold; ctx.stroke();
+    roundPath(ctx, 15.5, 15.5, W - 31, H - 31, 11);
+    ctx.lineWidth = 1.1; ctx.strokeStyle = accent; ctx.globalAlpha = 0.72; ctx.stroke();
+    ctx.globalAlpha = 1;
 
-    // hanging hole + tiny corner stars
-    ctx.beginPath(); ctx.arc(W / 2, 31, 8.5, 0, TAU);
+    // snowflake motifs in the upper corners
+    snowflake(ctx, 38, 56, 8, accent, 0.78, 1.15);
+    snowflake(ctx, W - 38, 56, 8, accent, 0.78, 1.15);
+    snowflake(ctx, 30, H - 27, 6, '#b98a3c', 0.72, 1.0);
+
+    // brass eyelet + punched hole
+    ctx.beginPath(); ctx.arc(W / 2, 27, 10.5, 0, TAU);
+    ctx.fillStyle = gold; ctx.fill();
+    ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(120,80,30,0.55)'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(W / 2, 27, 5.2, 0, TAU);
     ctx.fillStyle = '#2a1c10'; ctx.fill();
-    ctx.beginPath(); ctx.arc(W / 2, 31, 11.5, 0, TAU);
-    ctx.lineWidth = 2.2; ctx.strokeStyle = accent; ctx.stroke();
-    ctx.fillStyle = accent;
-    ctx.font = '14px serif';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('✦', 44, 44);
-    ctx.fillText('✦', W - 44, 44);
+    ctx.beginPath(); ctx.arc(W / 2 - 2.4, 24.6, 2.4, 0, TAU);
+    ctx.fillStyle = 'rgba(255,246,214,0.65)'; ctx.fill();
 
     // main text — auto-shrink until it fits in up to ~4 lines
-    const maxW = W - 78;
-    let fs = 28, lh = 36, lines = [];
-    for (; fs >= 15; fs--) {
+    const maxW = W - 76;
+    let fs = 27, lh = 36, lines = [];
+    for (; fs >= 14; fs--) {
       ctx.font = `${fs}px ${FONT_TEXT}`;
       lines = wrapLines(ctx, card.t, maxW);
-      lh = Math.round(fs * 1.34);
-      if (lines.length * lh <= 126) break;
+      lh = Math.round(fs * 1.32);
+      if (lines.length * lh <= 136) break;
     }
     ctx.font = `${fs}px ${FONT_TEXT}`;
     ctx.fillStyle = '#3a2917';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const blockH = lines.length * lh;
-    let ty = 60 + Math.max(0, (122 - blockH) / 2) + lh * 0.5;
+    let ty = 64 + Math.max(0, (134 - blockH) / 2) + lh * 0.5;
     for (const ln of lines) { ctx.fillText(ln, W / 2, ty); ty += lh; }
+
+    // divider: two hairlines flanking a tiny diamond
+    const dy = 216;
+    ctx.strokeStyle = accent; ctx.globalAlpha = 0.6; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(W / 2 - 58, dy); ctx.lineTo(W / 2 - 14, dy);
+    ctx.moveTo(W / 2 + 14, dy); ctx.lineTo(W / 2 + 58, dy); ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.save(); ctx.translate(W / 2, dy); ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = '#c79a45'; ctx.fillRect(-3, -3, 6, 6);
+    ctx.restore();
 
     // signature (bottom-right, shrinks if the name is long)
     const sign = `—— ${card.n || CARD_ANON_NAME}`;
-    let sfs = 21;
-    for (; sfs >= 13; sfs--) {
+    let sfs = 20;
+    for (; sfs >= 12; sfs--) {
       ctx.font = `${sfs}px ${FONT_SIGN}`;
-      if (ctx.measureText(sign).width <= W - 96) break;
+      if (ctx.measureText(sign).width <= W - 98) break;
     }
-    ctx.fillStyle = 'rgba(104, 64, 26, 0.92)';
+    ctx.fillStyle = '#6f4a20';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'alphabetic';
-    ctx.fillText(sign, W - 32, H - 26);
+    ctx.fillText(sign, W - 26, H - 22);
 
     return canvas;
   }

@@ -436,6 +436,152 @@ export function windowGlowTexture(size = 128) {
   return toTexture(c, { aniso: 1 });
 }
 
+// Lived-in window interiors (emissive maps): curtains, a table lamp, a little
+// tree by the glass, bookshelves, lace sheers — plus variant 5, the wide
+// gift-shop showcase — so panes read as warm rooms instead of flat glow.
+export function windowInteriorTexture(variant = 0, w = 128, h = 160) {
+  const c = makeCanvas(w, h), ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(w * 0.5, h * 0.60, w * 0.03, w * 0.5, h * 0.52, w * 0.92);
+  g.addColorStop(0, '#fff8e8');
+  g.addColorStop(0.34, '#ffe9c2');
+  g.addColorStop(0.66, '#e2aa62');
+  g.addColorStop(0.88, '#a86a34');
+  g.addColorStop(1, '#6e4220');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  const sep = (a) => `rgba(64,32,12,${a})`;
+
+  if (variant === 0) {
+    // heavy drapes left & right with soft pleats + scalloped valance
+    for (const side of [0, 1]) {
+      const x0 = side ? w * 0.82 : 0, cw = w * 0.18;
+      const cg = ctx.createLinearGradient(side ? w : 0, 0, side ? w * 0.82 : w * 0.18, 0);
+      cg.addColorStop(0, sep(0.72)); cg.addColorStop(0.45, sep(0.48)); cg.addColorStop(1, sep(0.06));
+      ctx.fillStyle = cg; ctx.fillRect(x0, 0, cw, h);
+      for (let i = 0; i < 5; i++) {
+        const lx = x0 + cw * (0.08 + i * 0.2);
+        ctx.fillStyle = sep(0.26); ctx.fillRect(lx, 0, 1.6, h);
+        ctx.fillStyle = 'rgba(255,224,170,0.18)'; ctx.fillRect(lx + 1.8, 0, 1.2, h);
+      }
+    }
+    const vh = h * 0.13;
+    ctx.fillStyle = sep(0.6); ctx.fillRect(0, 0, w, vh);
+    for (let i = 0; i < 6; i++) {
+      ctx.beginPath(); ctx.ellipse((i + 0.5) * (w / 6), vh, w / 12, w / 22, 0, 0, Math.PI);
+      ctx.fillStyle = sep(0.55); ctx.fill();
+    }
+  } else if (variant === 1) {
+    // tied-back curtains + a table lamp glowing on a sideboard
+    for (const side of [0, 1]) {
+      const cw = w * 0.13;
+      const cg = ctx.createLinearGradient(side ? w : 0, 0, side ? w - cw : cw, 0);
+      cg.addColorStop(0, sep(0.62)); cg.addColorStop(1, sep(0.05));
+      ctx.fillStyle = cg; ctx.beginPath();
+      if (side) { ctx.moveTo(w, 0); ctx.lineTo(w, h); ctx.lineTo(w - cw * 1.5, h); ctx.quadraticCurveTo(w - cw * 0.45, h * 0.55, w - cw, 0); }
+      else { ctx.moveTo(0, 0); ctx.lineTo(0, h); ctx.lineTo(cw * 1.5, h); ctx.quadraticCurveTo(cw * 0.45, h * 0.55, cw, 0); }
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = sep(0.55); ctx.fillRect(w * 0.16, h * 0.80, w * 0.68, h * 0.2);
+    ctx.fillStyle = 'rgba(255,214,150,0.4)'; ctx.fillRect(w * 0.16, h * 0.79, w * 0.68, 1.6);
+    const lx = w * 0.62, ly = h * 0.66;
+    const halo = ctx.createRadialGradient(lx, ly, 0, lx, ly, w * 0.34);
+    halo.addColorStop(0, 'rgba(255,248,226,0.9)'); halo.addColorStop(1, 'rgba(255,232,190,0)');
+    ctx.fillStyle = halo; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = sep(0.5); ctx.fillRect(lx - 1.2, ly + h * 0.03, 2.4, h * 0.11);
+    ctx.beginPath(); ctx.moveTo(lx - w * 0.11, ly + h * 0.04); ctx.lineTo(lx - w * 0.065, ly - h * 0.06); ctx.lineTo(lx + w * 0.065, ly - h * 0.06); ctx.lineTo(lx + w * 0.11, ly + h * 0.04); ctx.closePath();
+    ctx.fillStyle = 'rgba(255,244,214,0.85)'; ctx.fill();
+    ctx.strokeStyle = sep(0.5); ctx.lineWidth = 1.2; ctx.stroke();
+  } else if (variant === 2) {
+    // a little decorated tree on the sill, lower right
+    const tx = w * 0.68, base = h * 0.93;
+    ctx.fillStyle = sep(0.55); ctx.fillRect(tx - w * 0.045, base - 3, w * 0.09, 3);
+    for (let k = 0; k < 3; k++) {
+      const yy = base - h * (0.06 + k * 0.11), hw = w * (0.15 - k * 0.038);
+      ctx.beginPath(); ctx.moveTo(tx, yy - h * 0.17); ctx.lineTo(tx - hw, yy); ctx.lineTo(tx + hw, yy); ctx.closePath();
+      ctx.fillStyle = sep(0.62 - k * 0.05); ctx.fill();
+    }
+    const cols = ['rgba(255,210,120,0.95)', 'rgba(255,140,110,0.9)', 'rgba(255,236,190,0.95)'];
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = cols[i % 3];
+      ctx.beginPath(); ctx.arc(tx + Math.sin(i * 2.1) * w * 0.07, base - h * (0.12 + i * 0.045), 1.7, 0, 6.3); ctx.fill();
+    }
+    const cg = ctx.createLinearGradient(0, 0, w * 0.12, 0);
+    cg.addColorStop(0, sep(0.6)); cg.addColorStop(1, sep(0.03));
+    ctx.fillStyle = cg; ctx.fillRect(0, 0, w * 0.12, h);
+  } else if (variant === 3) {
+    // bookshelf on the left + garland swag across the top
+    const sx = w * 0.08, sw = w * 0.40;
+    for (let r = 0; r < 2; r++) {
+      const sy = h * (0.26 + r * 0.22);
+      ctx.fillStyle = sep(0.65); ctx.fillRect(sx, sy, sw, 3);
+      let bx = sx + 2;
+      for (let i = 0; i < 7; i++) {
+        const bw = w * (0.035 + ((i * 37) % 5) * 0.008), bh = h * (0.11 + ((i * 53) % 4) * 0.014);
+        ctx.fillStyle = sep(0.42 + (i % 3) * 0.08);
+        ctx.fillRect(bx, sy - bh, bw, bh);
+        bx += bw + 1.5;
+        if (bx > sx + sw - 8) break;
+      }
+    }
+    ctx.strokeStyle = sep(0.6); ctx.lineWidth = 3; ctx.beginPath();
+    ctx.moveTo(0, h * 0.07); ctx.quadraticCurveTo(w * 0.35, h * 0.2, w * 0.7, h * 0.06); ctx.quadraticCurveTo(w * 0.86, h * 0.01, w, h * 0.09); ctx.stroke();
+    for (let i = 0; i < 7; i++) { ctx.fillStyle = 'rgba(255,216,130,0.95)'; ctx.beginPath(); ctx.arc(w * (0.08 + i * 0.13), h * (0.085 + Math.sin(i * 1.4) * 0.035), 1.7, 0, 6.3); ctx.fill(); }
+  } else if (variant === 5) {
+    // gift-shop showcase: shelves with wrapped boxes, a tiny tree, bulbs overhead
+    ctx.fillStyle = sep(0.48);
+    ctx.fillRect(w * 0.03, h * 0.72, w * 0.94, 3);
+    ctx.fillStyle = sep(0.30);
+    ctx.fillRect(w * 0.03, h * 0.34, w * 0.94, 2.4);
+    const boxes = [[0.09, 0.60, 0.07, 0.24, 0.60], [0.17, 0.64, 0.05, 0.16, 0.40], [0.25, 0.58, 0.08, 0.26, 0.52], [0.37, 0.62, 0.06, 0.2, 0.46], [0.45, 0.56, 0.09, 0.3, 0.56], [0.58, 0.63, 0.06, 0.18, 0.40]];
+    for (const [bx, by, bw, bh, a] of boxes) {
+      ctx.fillStyle = sep(a); ctx.fillRect(w * bx, h * by, w * bw, h * bh);
+      ctx.fillStyle = 'rgba(255,222,160,0.34)'; ctx.fillRect(w * bx, h * (by + bh * 0.42), w * bw, 1.6);
+    }
+    // tiny tree silhouette right side
+    const tx = w * 0.80, base = h * 0.84;
+    for (let k = 0; k < 3; k++) {
+      const yy = base - h * (0.03 + k * 0.11), hw = w * (0.075 - k * 0.019);
+      ctx.beginPath(); ctx.moveTo(tx, yy - h * 0.18); ctx.lineTo(tx - hw, yy); ctx.lineTo(tx + hw, yy); ctx.closePath();
+      ctx.fillStyle = sep(0.56 - k * 0.05); ctx.fill();
+    }
+    for (let i = 0; i < 5; i++) { ctx.fillStyle = 'rgba(255,224,150,0.92)'; ctx.beginPath(); ctx.arc(tx + Math.sin(i * 2.3) * w * 0.035, base - h * (0.08 + i * 0.055), 1.6, 0, 6.3); ctx.fill(); }
+    // fairy-light bulbs strung across the top
+    ctx.strokeStyle = sep(0.5); ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(0, h * 0.09); ctx.quadraticCurveTo(w * 0.25, h * 0.2, w * 0.5, h * 0.1); ctx.quadraticCurveTo(w * 0.75, h * 0.2, w, h * 0.08); ctx.stroke();
+    for (let i = 0; i < 12; i++) {
+      const bx = w * (0.04 + i * 0.083), by = h * (0.12 + Math.abs(Math.sin(i * 0.52)) * 0.045);
+      const bg = ctx.createRadialGradient(bx, by, 0, bx, by, 5);
+      bg.addColorStop(0, 'rgba(255,244,206,0.95)'); bg.addColorStop(1, 'rgba(255,214,130,0)');
+      ctx.fillStyle = bg; ctx.fillRect(bx - 5, by - 5, 10, 10);
+    }
+  } else {
+    // lace sheers: fine pleats + soft shading toward the sill
+    for (let x = 2; x < w; x += 5) {
+      ctx.fillStyle = 'rgba(70,38,14,0.16)'; ctx.fillRect(x, 0, 1.6, h);
+      ctx.fillStyle = 'rgba(255,232,190,0.14)'; ctx.fillRect(x + 2, 0, 1.2, h);
+    }
+    const bg = ctx.createLinearGradient(0, h * 0.5, 0, h);
+    bg.addColorStop(0, 'rgba(60,30,10,0)'); bg.addColorStop(1, 'rgba(60,30,10,0.45)');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+  }
+
+  // shared finishing: corner vignette, reveal shadow top/bottom, frost
+  const vg = ctx.createRadialGradient(w * 0.5, h * 0.52, w * 0.28, w * 0.5, h * 0.52, w * 0.9);
+  vg.addColorStop(0, 'rgba(30,14,4,0)'); vg.addColorStop(1, 'rgba(30,14,4,0.52)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, w, h);
+  const topS = ctx.createLinearGradient(0, 0, 0, h * 0.08);
+  topS.addColorStop(0, 'rgba(28,12,4,0.55)'); topS.addColorStop(1, 'rgba(28,12,4,0)');
+  ctx.fillStyle = topS; ctx.fillRect(0, 0, w, h * 0.08);
+  const botS = ctx.createLinearGradient(0, h * 0.9, 0, h);
+  botS.addColorStop(0, 'rgba(28,12,4,0)'); botS.addColorStop(1, 'rgba(28,12,4,0.5)');
+  ctx.fillStyle = botS; ctx.fillRect(0, h * 0.9, w, h * 0.1);
+  for (const [fx, fy] of [[0, h], [w, h]]) {
+    const fg = ctx.createRadialGradient(fx, fy, 0, fx, fy, w * 0.34);
+    fg.addColorStop(0, 'rgba(226,240,255,0.34)'); fg.addColorStop(1, 'rgba(226,240,255,0)');
+    ctx.fillStyle = fg; ctx.fillRect(0, 0, w, h);
+  }
+  return toTexture(c);
+}
+
 // ------------------------------------------------------------
 // Snowy path (runs along V / vertical axis)
 // ------------------------------------------------------------
@@ -883,6 +1029,8 @@ export function createTextures() {
   return {
     pineNeedle: pineTexture(256, 83),
     windowGlow: windowGlowTexture(128),
+    windowInterior: [0, 1, 2, 3, 4].map((v) => windowInteriorTexture(v)),
+    windowShop: windowInteriorTexture(5, 256, 132),
     snowBump: snowBumpTexture(512, 11),
     shore: lakeShoreTexture(16, 10, 43),
     dot: softDotTexture(128),
