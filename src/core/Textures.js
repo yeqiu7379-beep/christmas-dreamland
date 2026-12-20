@@ -30,82 +30,410 @@ function grain(ctx, w, h, rnd, amount = 14, count = 2600) {
   }
 }
 
+/** Rounded-rect path helper (avoids relying on ctx.roundRect for older mobile browsers) */
+function rr(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y); ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad); ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad); ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
 // ------------------------------------------------------------
-// Wood planks
+// Wood planks — weathered boards with grain, knots & butt joints
 // ------------------------------------------------------------
-export function woodTexture({ base = '#5e3d22', dark = '#33200f', light = '#7a5330', planks = 6, vertical = false, seed = 7, size = 256 } = {}) {
+export function woodTexture({ base = '#5e3d22', dark = '#33200f', light = '#7a5330', planks = 6, vertical = false, seed = 7, size = 512 } = {}) {
   const c = makeCanvas(size, size), ctx = c.getContext('2d'), rnd = mulberry32(seed);
   ctx.fillStyle = base; ctx.fillRect(0, 0, size, size);
   ctx.save();
   if (vertical) { ctx.translate(size, 0); ctx.rotate(Math.PI / 2); }
   const pw = size / planks;
   for (let i = 0; i < planks; i++) {
-    const shade = (rnd() - 0.5) * 22;
-    ctx.fillStyle = `rgba(${shade > 0 ? 255 : 0},${shade > 0 ? 220 : 0},${shade > 0 ? 170 : 0},${Math.abs(shade) / 160})`;
-    ctx.fillRect(0, i * pw, size, pw);
-    // grain streaks
-    for (let g = 0; g < 26; g++) {
-      const y = i * pw + rnd() * pw;
-      const x = rnd() * size, len = 30 + rnd() * 130;
-      ctx.strokeStyle = rnd() > 0.5 ? dark : light;
-      ctx.globalAlpha = 0.1 + rnd() * 0.16;
-      ctx.lineWidth = 0.6 + rnd() * 1.2;
+    const y0 = i * pw;
+    // per-plank tone variation
+    const shade = (rnd() - 0.5) * 0.36;
+    ctx.fillStyle = shade > 0 ? `rgba(255,214,150,${shade})` : `rgba(8,4,0,${-shade})`;
+    ctx.fillRect(0, y0, size, pw);
+    // long soft grain bands
+    for (let g = 0; g < 20; g++) {
+      const gy = y0 + rnd() * pw;
+      const gh = 1 + rnd() * pw * 0.09;
+      ctx.fillStyle = rnd() > 0.5 ? dark : light;
+      ctx.globalAlpha = 0.05 + rnd() * 0.1;
+      ctx.fillRect(0, gy, size, gh);
+    }
+    // fine fibres
+    for (let g = 0; g < 52; g++) {
+      const gy = y0 + rnd() * pw;
+      const x = rnd() * size, len = 40 + rnd() * 210;
+      ctx.strokeStyle = rnd() > 0.45 ? dark : light;
+      ctx.globalAlpha = 0.08 + rnd() * 0.17;
+      ctx.lineWidth = 0.5 + rnd() * 1.15;
       ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.bezierCurveTo(x + len * 0.3, y + (rnd() - 0.5) * 4, x + len * 0.6, y + (rnd() - 0.5) * 4, x + len, y + (rnd() - 0.5) * 3);
+      ctx.moveTo(x, gy);
+      ctx.bezierCurveTo(x + len * 0.33, gy + (rnd() - 0.5) * pw * 0.12, x + len * 0.66, gy + (rnd() - 0.5) * pw * 0.12, x + len, gy + (rnd() - 0.5) * pw * 0.08);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    // gap between planks
-    ctx.fillStyle = 'rgba(8,5,2,0.65)';
-    ctx.fillRect(0, i * pw, size, 2);
-    ctx.fillStyle = 'rgba(255,235,200,0.07)';
-    ctx.fillRect(0, i * pw + 2, size, 1);
+    // knots with concentric rings
+    const nk = rnd() > 0.45 ? 1 + Math.floor(rnd() * 2) : 0;
+    for (let k = 0; k < nk; k++) {
+      const kx = rnd() * size, ky = y0 + pw * (0.25 + rnd() * 0.5), kr = pw * (0.07 + rnd() * 0.07);
+      for (let r = 3; r >= 0; r--) {
+        ctx.strokeStyle = r === 0 ? 'rgba(12,6,2,0.78)' : dark;
+        ctx.globalAlpha = r === 0 ? 0.8 : 0.26;
+        ctx.lineWidth = r === 0 ? 1.7 : 1.1;
+        ctx.beginPath();
+        ctx.ellipse(kx, ky, kr * (1 + r * 0.42), kr * (0.62 + r * 0.28), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 0.55; ctx.fillStyle = dark;
+      ctx.beginPath(); ctx.ellipse(kx, ky, kr * 0.7, kr * 0.45, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    // butt joints (short seams where two boards meet)
+    const joints = 1 + Math.floor(rnd() * 2);
+    for (let j = 0; j < joints; j++) {
+      const jx = rnd() * size;
+      ctx.fillStyle = 'rgba(6,3,1,0.72)'; ctx.fillRect(jx, y0, 2, pw);
+      ctx.fillStyle = 'rgba(255,230,190,0.09)'; ctx.fillRect(jx + 2, y0, 1.5, pw);
+    }
+    // plank gap: deep shadow + bevel light on the lower lip
+    ctx.fillStyle = 'rgba(5,3,1,0.82)'; ctx.fillRect(0, y0, size, 2.6);
+    ctx.fillStyle = 'rgba(255,225,180,0.11)'; ctx.fillRect(0, y0 + 2.6, size, 1.6);
+    ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(0, y0 + pw - 2.8, size, 2.8);
   }
   ctx.restore();
-  grain(ctx, size, size, rnd, 16, 1200);
+  grain(ctx, size, size, rnd, 18, 2600);
   return toTexture(c);
 }
 
 // ------------------------------------------------------------
-// Plaster wall
+// Plaster wall — lime-washed stucco with trowel sweeps & hairlines
 // ------------------------------------------------------------
-export function plasterTexture(base = '#d6c7ab', seed = 3, size = 256) {
+export function plasterTexture(base = '#d6c7ab', seed = 3, size = 512) {
   const c = makeCanvas(size, size), ctx = c.getContext('2d'), rnd = mulberry32(seed);
   ctx.fillStyle = base; ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 90; i++) {
-    const x = rnd() * size, y = rnd() * size, r = 20 + rnd() * 60;
+  // broad damp / sun-bleached blotches
+  for (let i = 0; i < 120; i++) {
+    const x = rnd() * size, y = rnd() * size, r = 24 + rnd() * 76;
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
     const dark = rnd() > 0.5;
-    g.addColorStop(0, dark ? 'rgba(90,70,45,0.07)' : 'rgba(255,250,235,0.08)');
+    g.addColorStop(0, dark ? 'rgba(88,68,44,0.075)' : 'rgba(255,250,235,0.085)');
     g.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  grain(ctx, size, size, rnd, 18, 1600);
+  // trowel sweeps (kept subtle so walls read as lime plaster, not brush strokes)
+  for (let i = 0; i < 85; i++) {
+    const x = rnd() * size, y = rnd() * size;
+    const r = 40 + rnd() * 120, a0 = rnd() * Math.PI * 2, span = 0.35 + rnd() * 0.6;
+    ctx.strokeStyle = rnd() > 0.5 ? 'rgba(255,252,240,0.055)' : 'rgba(96,78,54,0.045)';
+    ctx.lineWidth = 5 + rnd() * 12;
+    ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(x, y, r, a0, a0 + span); ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+  // hairline cracks
+  for (let i = 0; i < 9; i++) {
+    let px = rnd() * size, py = rnd() * size, a = rnd() * Math.PI * 2;
+    ctx.strokeStyle = 'rgba(70,58,44,0.2)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(px, py);
+    for (let k = 0; k < 8; k++) { a += (rnd() - 0.5) * 1.1; px += Math.cos(a) * (8 + rnd() * 16); py += Math.sin(a) * (8 + rnd() * 16); ctx.lineTo(px, py); }
+    ctx.stroke();
+  }
+  grain(ctx, size, size, rnd, 18, 3000);
   return toTexture(c);
 }
 
 // ------------------------------------------------------------
-// Snow bump (grayscale noise)
+// Snow bump — seamless fbm drifts + wind ripples (grayscale)
 // ------------------------------------------------------------
-export function snowBumpTexture(size = 256, seed = 11) {
+export function snowBumpTexture(size = 512, seed = 11) {
   const c = makeCanvas(size, size), ctx = c.getContext('2d'), img = ctx.createImageData(size, size), rnd = mulberry32(seed);
-  for (let i = 0; i < size * size; i++) {
-    const v = 110 + rnd() * 40;
-    img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v;
-    img.data[i * 4 + 3] = 255;
+  const weights = [0.46, 0.27, 0.17, 0.1];
+  const octs = [5, 11, 27, 64].map((n, i) => {
+    const a = new Float32Array(n * n);
+    for (let k = 0; k < n * n; k++) a[k] = rnd();
+    return { n, w: weights[i], a };
+  });
+  const sm = (t) => t * t * (3 - 2 * t);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      let h = 0;
+      for (let o = 0; o < octs.length; o++) {
+        const L = octs[o];
+        const px = u * L.n, py = v * L.n;
+        const ix = Math.floor(px), iy = Math.floor(py);
+        const x0 = ix % L.n, y0 = iy % L.n;
+        const x1 = (x0 + 1) % L.n, y1 = (y0 + 1) % L.n;
+        const fx = sm(px - ix), fy = sm(py - iy);
+        const v00 = L.a[y0 * L.n + x0], v10 = L.a[y0 * L.n + x1];
+        const v01 = L.a[y1 * L.n + x0], v11 = L.a[y1 * L.n + x1];
+        const top = v00 + (v10 - v00) * fx, bot = v01 + (v11 - v01) * fx;
+        h += (top + (bot - top) * fy) * L.w;
+      }
+      // sinuous wind ripples (tileable)
+      h += Math.sin((v * 6 + Math.sin(u * Math.PI * 4) * 0.22) * Math.PI * 2) * 0.035;
+      const val = Math.max(0, Math.min(255, (0.36 + h * 0.62) * 255));
+      const idx = (y * size + x) * 4;
+      img.data[idx] = img.data[idx + 1] = img.data[idx + 2] = val;
+      img.data[idx + 3] = 255;
+    }
   }
   ctx.putImageData(img, 0, 0);
-  // soft drifts
-  for (let i = 0; i < 70; i++) {
-    const x = rnd() * size, y = rnd() * size, r = 10 + rnd() * 40;
+  // soft drifts & dimples
+  for (let i = 0; i < 90; i++) {
+    const x = rnd() * size, y = rnd() * size, r = 12 + rnd() * 54;
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, 'rgba(255,255,255,0.16)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
+    const up = rnd() > 0.45;
+    g.addColorStop(0, up ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.16)');
+    g.addColorStop(1, up ? 'rgba(255,255,255,0)' : 'rgba(0,0,0,0)');
     ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  const t = toTexture(c, { srgb: false });
-  return t;
+  return toTexture(c, { srgb: false, aniso: 4 });
+}
+
+// ------------------------------------------------------------
+// Roof shingles — grayscale weathered tiles (tinted by material color)
+// ------------------------------------------------------------
+export function shingleTexture(size = 512, seed = 67) {
+  const c = makeCanvas(size, size), ctx = c.getContext('2d'), rnd = mulberry32(seed);
+  ctx.fillStyle = '#303030'; ctx.fillRect(0, 0, size, size);
+  const rows = 9, rh = size / rows, cols = 7, tw = size / cols;
+  for (let r = 0; r < rows; r++) {
+    const y0 = r * rh;
+    const off = (r % 2) * tw * 0.5;
+    for (let k = -1; k <= cols; k++) {
+      const x0 = k * tw + off;
+      const tone = 132 + rnd() * 74;          // 132..206
+      const cool = rnd() * 10;
+      ctx.fillStyle = `rgb(${(tone - cool * 0.4) | 0},${(tone - cool * 0.1) | 0},${(tone + cool) | 0})`;
+      const w = tw - 2.5, h = rh - 1.5;
+      // tile with rounded lower corners
+      ctx.beginPath();
+      ctx.moveTo(x0 + 1.2, y0);
+      ctx.lineTo(x0 + w, y0);
+      ctx.lineTo(x0 + w, y0 + h - 7);
+      ctx.quadraticCurveTo(x0 + w, y0 + h, x0 + w - 7, y0 + h);
+      ctx.lineTo(x0 + 8, y0 + h);
+      ctx.quadraticCurveTo(x0 + 1.2, y0 + h, x0 + 1.2, y0 + h - 7);
+      ctx.closePath();
+      ctx.fill();
+      // weather streak
+      if (rnd() > 0.55) {
+        ctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.11)';
+        ctx.fillRect(x0 + 4 + rnd() * Math.max(1, w - 14), y0 + 2, 2 + rnd() * 5, Math.max(2, h - 4));
+      }
+      // chipped nick on the edge
+      if (rnd() > 0.8) {
+        ctx.fillStyle = 'rgba(18,18,18,0.5)';
+        ctx.beginPath(); ctx.arc(x0 + 10 + rnd() * Math.max(1, w - 20), y0 + h - 3, 2 + rnd() * 2.6, 0, Math.PI * 2); ctx.fill();
+      }
+      // bottom lip shadow + side seam
+      ctx.fillStyle = 'rgba(0,0,0,0.46)'; ctx.fillRect(x0 + 3, y0 + h, w - 3, 2.4);
+      ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.fillRect(x0 + 1, y0, 1.6, Math.max(2, h - 4));
+    }
+    // overlap shadow cast by the row above onto this row's top
+    if (r > 0) {
+      const grd = ctx.createLinearGradient(0, y0 - 1, 0, y0 + 13);
+      grd.addColorStop(0, 'rgba(0,0,0,0.56)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grd; ctx.fillRect(0, y0 - 1, size, 14);
+    }
+  }
+  // matching shadow at the top edge so the texture tiles vertically
+  {
+    const grd = ctx.createLinearGradient(0, 0, 0, 13);
+    grd.addColorStop(0, 'rgba(0,0,0,0.56)'); grd.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grd; ctx.fillRect(0, 0, size, 13);
+  }
+  // frost / snow dusting caught on tiles
+  for (let i = 0; i < 46; i++) {
+    const x = rnd() * size, y = rnd() * size, r = 8 + rnd() * 34;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(235,244,255,${0.1 + rnd() * 0.16})`); g.addColorStop(1, 'rgba(235,244,255,0)');
+    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // frost lines along some tile courses
+  for (let r = 0; r < rows; r++) {
+    if (rnd() > 0.6) {
+      ctx.fillStyle = 'rgba(230,240,255,0.2)';
+      ctx.fillRect(0, r * rh + rh - 3, size, 2);
+    }
+  }
+  grain(ctx, size, size, rnd, 20, 3200);
+  return toTexture(c);
+}
+
+// ------------------------------------------------------------
+// Brick — kiln-fired bricks with mortar, pitting & frost
+// ------------------------------------------------------------
+export function brickTexture(size = 512, seed = 73) {
+  const c = makeCanvas(size, size), ctx = c.getContext('2d'), rnd = mulberry32(seed);
+  // mortar bed
+  ctx.fillStyle = '#8a8890'; ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 60; i++) {
+    const x = rnd() * size, y = rnd() * size, r = 10 + rnd() * 30;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, rnd() > 0.5 ? 'rgba(50,48,56,0.25)' : 'rgba(220,220,228,0.2)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  const rows = 16, bh = size / rows, cols = 8, bw = size / cols;
+  for (let r = 0; r < rows; r++) {
+    const y0 = r * bh, off = (r % 2) * bw * 0.5;
+    for (let k = -1; k < cols + 1; k++) {
+      const x0 = k * bw + off + 2, w = bw - 4, h = bh - 4, y = y0 + 2;
+      const t = rnd();
+      const cr = 100 + t * 54, cg = 42 + t * 27, cb = 34 + t * 23;
+      ctx.fillStyle = `rgb(${cr | 0},${cg | 0},${cb | 0})`;
+      rr(ctx, x0, y, w, h, 3); ctx.fill();
+      // bevel light on top, shade at bottom
+      ctx.fillStyle = 'rgba(255,215,190,0.16)'; ctx.fillRect(x0 + 2, y, Math.max(2, w - 4), 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(x0 + 2, y + h - 2.5, Math.max(2, w - 4), 2.5);
+      // pitted surface
+      for (let s = 0; s < 3; s++) {
+        ctx.fillStyle = rnd() > 0.5 ? 'rgba(30,14,10,0.3)' : 'rgba(190,120,95,0.22)';
+        ctx.fillRect(x0 + 3 + rnd() * Math.max(1, w - 10), y + 3 + rnd() * Math.max(1, h - 10), 2 + rnd() * 4, 1.5 + rnd() * 2);
+      }
+    }
+  }
+  // frost dusting in joints & corners
+  for (let i = 0; i < 40; i++) {
+    const x = rnd() * size, y = rnd() * size, r = 8 + rnd() * 26;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(232,240,252,0.22)'); g.addColorStop(1, 'rgba(232,240,252,0)');
+    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  grain(ctx, size, size, rnd, 16, 2600);
+  return toTexture(c);
+}
+
+// ------------------------------------------------------------
+// Stone — hand-laid ashlar blocks, neutral gray (tinted by material)
+// ------------------------------------------------------------
+export function stoneTexture(size = 512, seed = 77) {
+  const c = makeCanvas(size, size), ctx = c.getContext('2d'), rnd = mulberry32(seed);
+  ctx.fillStyle = '#262b39'; ctx.fillRect(0, 0, size, size); // recessed dark mortar
+  let y = 0;
+  while (y < size - 1) {
+    let rh = size * (0.09 + rnd() * 0.06);
+    if (size - (y + rh) < size * 0.07) rh = size - y;
+    const off = rnd() * size;
+    const widths = [];
+    let sum = 0;
+    while (sum < size) { const w = size * (0.1 + rnd() * 0.16); widths.push(w); sum += w; }
+    const sc = size / sum;
+    let cx0 = off;
+    for (const w0 of widths) {
+      const w = w0 * sc;
+      const t = rnd();
+      const v = 128 + t * 62;
+      const cool = rnd() * 12;
+      ctx.fillStyle = `rgb(${(v - cool * 0.5) | 0},${(v - cool * 0.2) | 0},${(v + cool) | 0})`;
+      for (const wrap of [-size, 0, size]) {
+        rr(ctx, cx0 + wrap + 2, y + 2, Math.max(4, w - 4), Math.max(4, rh - 4), 4); ctx.fill();
+      }
+      for (const wrap of [-size, 0, size]) {
+        const bx = cx0 + wrap;
+        const bw = Math.max(4, w - 4);
+        // top bevel highlight, bottom shade
+        ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(bx + 5, y + 2.5, Math.max(2, bw - 8), 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.34)'; ctx.fillRect(bx + 5, y + rh - 5, Math.max(2, bw - 8), 2.5);
+        // mottled face
+        if (rnd() > 0.4) {
+          const mx = bx + 6 + rnd() * Math.max(1, bw - 16), my = y + 6 + rnd() * Math.max(1, rh - 14);
+          const mr = Math.min(bw, rh) * (0.3 + rnd() * 0.5);
+          const light = rnd() > 0.5;
+          const mg = ctx.createRadialGradient(mx, my, 0, mx, my, Math.max(2, mr));
+          mg.addColorStop(0, light ? 'rgba(255,255,255,0.12)' : 'rgba(20,24,36,0.2)');
+          mg.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = mg; ctx.fillRect(bx, y, bw, rh);
+        }
+        // snow caught on the top ledge
+        if (rnd() > 0.55) {
+          ctx.fillStyle = 'rgba(232,242,255,0.34)';
+          ctx.fillRect(bx + 4, y + 1.5, Math.max(2, bw - 8), 2.6 + rnd() * 2.4);
+        }
+      }
+      cx0 += w;
+    }
+    y += rh;
+  }
+  // frost in mortar joints
+  for (let i = 0; i < 30; i++) {
+    const x = rnd() * size, yy = rnd() * size, r = 8 + rnd() * 24;
+    const g = ctx.createRadialGradient(x, yy, 0, x, yy, r);
+    g.addColorStop(0, 'rgba(225,236,252,0.16)'); g.addColorStop(1, 'rgba(225,236,252,0)');
+    ctx.fillStyle = g; ctx.fillRect(x - r, yy - r, r * 2, r * 2);
+  }
+  grain(ctx, size, size, rnd, 18, 2400);
+  return toTexture(c);
+}
+
+// ------------------------------------------------------------
+// Pine needles — tileable needle / frost speckle (tinted by material)
+// ------------------------------------------------------------
+export function pineTexture(size = 256, seed = 83) {
+  const c = makeCanvas(size, size), ctx = c.getContext('2d'), rnd = mulberry32(seed);
+  ctx.fillStyle = '#c4c6c2'; ctx.fillRect(0, 0, size, size);
+  // soft shade blotches
+  for (let i = 0; i < 70; i++) {
+    const x = rnd() * size, y = rnd() * size, r = 8 + rnd() * 26;
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    const dark = rnd() > 0.45;
+    g.addColorStop(0, dark ? 'rgba(40,50,44,0.34)' : 'rgba(250,255,250,0.26)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  // needles: short diagonal strokes, wrapped so the tile repeats cleanly
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 3200; i++) {
+    const x = rnd() * size, y = rnd() * size, a = Math.PI * (0.55 + rnd() * 0.7);
+    const len = 5 + rnd() * 9;
+    const light = rnd() > 0.42;
+    ctx.strokeStyle = light ? `rgba(255,255,250,${0.16 + rnd() * 0.3})` : `rgba(18,30,24,${0.18 + rnd() * 0.3})`;
+    ctx.lineWidth = 0.7 + rnd() * 0.9;
+    const dx = Math.cos(a) * len, dy = Math.sin(a) * len;
+    const draw = (px, py) => { ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + dx, py + dy); ctx.stroke(); };
+    draw(x, y);
+    if (x < len) draw(x + size, y);
+    if (x > size - len) draw(x - size, y);
+    if (y < len) draw(x, y + size);
+    if (y > size - len) draw(x, y - size);
+  }
+  ctx.lineCap = 'butt';
+  // frosty tips (snow dusted on needles)
+  for (let i = 0; i < 420; i++) {
+    ctx.fillStyle = `rgba(240,248,255,${0.3 + rnd() * 0.45})`;
+    ctx.beginPath(); ctx.arc(rnd() * size, rnd() * size, 0.8 + rnd() * 1.5, 0, Math.PI * 2); ctx.fill();
+  }
+  return toTexture(c, { repeat: [3, 2], aniso: 4 });
+}
+
+// ------------------------------------------------------------
+// Window glow — soft warm core with dim corners (emissiveMap)
+// ------------------------------------------------------------
+export function windowGlowTexture(size = 128) {
+  const c = makeCanvas(size, size), ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(size * 0.5, size * 0.56, size * 0.04, size * 0.5, size * 0.52, size * 0.74);
+  g.addColorStop(0, 'rgb(255,255,255)');
+  g.addColorStop(0.4, 'rgb(236,226,208)');
+  g.addColorStop(0.75, 'rgb(150,126,98)');
+  g.addColorStop(1, 'rgb(84,64,44)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, size, size);
+  // soft drape shading along both sides
+  const lg = ctx.createLinearGradient(0, 0, size * 0.12, 0);
+  lg.addColorStop(0, 'rgba(30,16,6,0.42)'); lg.addColorStop(1, 'rgba(30,16,6,0)');
+  ctx.fillStyle = lg; ctx.fillRect(0, 0, size * 0.12, size);
+  const rg2 = ctx.createLinearGradient(size, 0, size * 0.88, 0);
+  rg2.addColorStop(0, 'rgba(30,16,6,0.42)'); rg2.addColorStop(1, 'rgba(30,16,6,0)');
+  ctx.fillStyle = rg2; ctx.fillRect(size * 0.88, 0, size * 0.12, size);
+  return toTexture(c, { aniso: 1 });
 }
 
 // ------------------------------------------------------------
@@ -114,119 +442,245 @@ export function snowBumpTexture(size = 256, seed = 11) {
 export function pathTexture(seed = 21, size = 512) {
   const c = makeCanvas(size, size), ctx = c.getContext('2d'), rnd = mulberry32(seed);
   const g = ctx.createLinearGradient(0, 0, size, 0);
-  g.addColorStop(0, '#93a9cc'); g.addColorStop(0.16, '#b9cbe8'); g.addColorStop(0.5, '#c9d8f1');
-  g.addColorStop(0.84, '#b9cbe8'); g.addColorStop(1, '#93a9cc');
+  g.addColorStop(0, '#8fa6c9'); g.addColorStop(0.12, '#b3c5e4'); g.addColorStop(0.5, '#c9d9f2');
+  g.addColorStop(0.88, '#b3c5e4'); g.addColorStop(1, '#8fa6c9');
   ctx.fillStyle = g; ctx.fillRect(0, 0, size, size);
-  // trampled icy sheen
+  // packed / trampled snow streaks down the middle
+  for (let i = 0; i < 140; i++) {
+    const x = size * (0.2 + rnd() * 0.6), y = rnd() * size;
+    const len = 40 + rnd() * 130, w = 2 + rnd() * 6;
+    ctx.fillStyle = rnd() > 0.5 ? 'rgba(236,245,255,0.16)' : 'rgba(118,150,200,0.14)';
+    for (const oy of [0, -size]) {
+      ctx.beginPath(); ctx.ellipse(x, y + oy, w, len, 0, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // icy sheen patches
   for (let i = 0; i < 160; i++) {
     const x = size * 0.15 + rnd() * size * 0.7, y = rnd() * size, r = 8 + rnd() * 36;
     const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
-    rg.addColorStop(0, rnd() > 0.45 ? 'rgba(160,200,245,0.28)' : 'rgba(240,248,255,0.3)');
+    rg.addColorStop(0, rnd() > 0.45 ? 'rgba(160,200,245,0.26)' : 'rgba(240,248,255,0.3)');
     rg.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = rg; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    if (y + r > size) { ctx.fillRect(x - r, y - size - r, r * 2, r * 2); }
   }
-  // two sleigh tracks
-  for (const tx of [0.32, 0.68]) {
+  // two sleigh runner tracks (groove + raised highlight lip)
+  for (const tx of [0.3, 0.7]) {
     for (let y = 0; y < size; y += 2) {
-      ctx.fillStyle = `rgba(70,98,150,${0.1 + rnd() * 0.08})`;
-      const w = 12 + Math.sin(y * 0.03) * 2;
-      ctx.fillRect(size * tx - w / 2 + (rnd() - 0.5) * 2, y, w, 2.5);
+      const wob = Math.sin((y / size) * Math.PI * 2 * 2 + tx * 9) * 5;
+      const w = 11 + Math.sin(y * 0.03) * 2;
+      const xL = size * tx - w / 2 + wob;
+      ctx.fillStyle = `rgba(52,80,132,${0.1 + rnd() * 0.07})`;
+      ctx.fillRect(xL + (rnd() - 0.5) * 2, y, w, 2.5);
+      ctx.fillStyle = 'rgba(240,248,255,0.15)';
+      ctx.fillRect(xL - 2.5, y, 2, 2.5);
     }
   }
-  // side snow banks
-  for (let y = 0; y < size; y += 6) {
-    for (const sx of [0.04, 0.96]) {
-      ctx.fillStyle = `rgba(238,246,255,${0.25 + rnd() * 0.25})`;
-      ctx.beginPath(); ctx.ellipse(size * sx, y, 26 + rnd() * 10, 10, 0, 0, Math.PI * 2); ctx.fill();
+  // footsteps wandering along the centre
+  for (let i = 0; i < 46; i++) {
+    const y = rnd() * size, side = i % 2 ? 1 : -1;
+    const x = size * 0.5 + side * (10 + rnd() * 16);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(side * 0.18);
+    ctx.fillStyle = `rgba(72,100,150,${0.12 + rnd() * 0.1})`;
+    ctx.beginPath(); ctx.ellipse(0, 0, 4.5, 9 + rnd() * 3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(245,250,255,0.16)';
+    ctx.beginPath(); ctx.ellipse(0, 8, 4.2, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  // side snow banks (wrapped vertically)
+  for (let y = 0; y < size; y += 5) {
+    for (const sx of [0.035, 0.965]) {
+      const rx = 24 + rnd() * 12, ry = 9 + rnd() * 5;
+      ctx.fillStyle = `rgba(240,247,255,${0.22 + rnd() * 0.26})`;
+      for (const oy of [0, -size]) {
+        ctx.beginPath(); ctx.ellipse(size * sx, y + oy, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+      }
     }
   }
-  grain(ctx, size, size, rnd, 26, 3000);
-  return toTexture(c);
+  // glittering snow specks
+  for (let i = 0; i < 420; i++) {
+    ctx.fillStyle = `rgba(255,255,255,${0.25 + rnd() * 0.5})`;
+    ctx.fillRect(rnd() * size, rnd() * size, 1.2, 1.2);
+  }
+  grain(ctx, size, size, rnd, 22, 3000);
+  return toTexture(c, { aniso: 8 });
 }
 
 // ------------------------------------------------------------
-// Plaza — circular cobble & snow with a star inlay
+// Plaza — wet cobble & snow with a star inlay.
+// Returns both the colour map and a matching roughness map
+// (wet stone = glossy, snow = rough) for lamp-lit reflections.
 // ------------------------------------------------------------
-export function plazaTexture(size = 1024, seed = 31) {
-  const c = makeCanvas(size, size), ctx = c.getContext('2d'), rnd = mulberry32(seed);
+export function plazaTextures(size = 1024, seed = 31) {
+  const mc = makeCanvas(size, size), ctx = mc.getContext('2d');
+  const rc = makeCanvas(size, size), rctx = rc.getContext('2d');
+  const rnd = mulberry32(seed);
   const cx = size / 2, cy = size / 2, R = size / 2;
-  ctx.fillStyle = '#b7c6df'; ctx.fillRect(0, 0, size, size);
-  // cobble rings
-  const rings = 26;
+  // dark wet stone bed (joints) · lightly snowed joints = semi-rough
+  ctx.fillStyle = '#0d1425'; ctx.fillRect(0, 0, size, size);
+  rctx.fillStyle = 'rgb(150,150,150)'; rctx.fillRect(0, 0, size, size);
+  // cobble rings — each stone gets its own convex shading + dark joint line
+  const rings = 36;
   for (let r = rings; r >= 1; r--) {
-    const rr = (r / rings) * R;
-    const count = Math.max(8, Math.round((rr / R) * 110));
+    const rr0 = (r / rings) * R * 0.99;
+    const count = Math.max(8, Math.round((rr0 / R) * 132));
     for (let k = 0; k < count; k++) {
       const a = (k / count) * Math.PI * 2 + r * 0.37;
-      const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
-      const tone = 150 + rnd() * 55;
-      const snowMix = rnd();
-      const col = snowMix > 0.42
-        ? `rgb(${tone + 55},${tone + 68},${tone + 86})`
-        : `rgb(${82 + rnd() * 30},${92 + rnd() * 30},${112 + rnd() * 30})`;
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.ellipse(x, y, (R / rings) * (0.56 + rnd() * 0.16), (R / rings) * (0.42 + rnd() * 0.12), a, 0, Math.PI * 2);
-      ctx.fill();
+      const x = cx + Math.cos(a) * rr0, y = cy + Math.sin(a) * rr0;
+      const rw = (R / rings) * (0.54 + rnd() * 0.13), rh = (R / rings) * (0.4 + rnd() * 0.1);
+      const snow = rnd() < 0.4;
+      const tone = rnd();
+      if (snow) {
+        // rounded snow cap: bright crest, cool shadow at the base
+        const sg = ctx.createRadialGradient(x - rw * 0.32, y - rh * 0.38, 0.4, x, y, Math.max(rw, rh) * 1.08);
+        sg.addColorStop(0, `rgb(${(214 + tone * 26) | 0},${(224 + tone * 22) | 0},${(242 + tone * 13) | 0})`);
+        sg.addColorStop(0.62, `rgb(${(166 + tone * 26) | 0},${(186 + tone * 24) | 0},${(216 + tone * 22) | 0})`);
+        sg.addColorStop(1, `rgb(${(98 + tone * 22) | 0},${(120 + tone * 24) | 0},${(160 + tone * 24) | 0})`);
+        ctx.fillStyle = sg;
+        rctx.fillStyle = 'rgb(234,234,234)';
+        ctx.beginPath(); ctx.ellipse(x, y, rw * 0.94, rh * 0.94, a, 0, Math.PI * 2); ctx.fill();
+        rctx.beginPath(); rctx.ellipse(x, y, rw, rh, a, 0, Math.PI * 2); rctx.fill();
+        ctx.strokeStyle = 'rgba(26,40,74,0.6)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.ellipse(x, y, rw * 0.94, rh * 0.94, a, 0, Math.PI * 2); ctx.stroke();
+      } else {
+        // wet slate cobble: cool highlight top-left → deep shade bottom-right
+        const b = 72 + tone * 46;
+        const lg = ctx.createLinearGradient(x - rw * 0.7, y - rh * 0.9, x + rw * 0.7, y + rh * 0.9);
+        lg.addColorStop(0, `rgb(${(b + 22) | 0},${(b + 30) | 0},${(b + 54) | 0})`);
+        lg.addColorStop(0.52, `rgb(${(b * 0.84) | 0},${(b * 0.92) | 0},${(b * 1.14) | 0})`);
+        lg.addColorStop(1, `rgb(${(b * 0.46) | 0},${(b * 0.54) | 0},${(b * 0.72) | 0})`);
+        ctx.fillStyle = lg;
+        const rv = 44 + tone * 40; // 0.17 .. 0.33 roughness -> wet sheen
+        rctx.fillStyle = `rgb(${rv | 0},${rv | 0},${rv | 0})`;
+        ctx.beginPath(); ctx.ellipse(x, y, rw, rh, a, 0, Math.PI * 2); ctx.fill();
+        rctx.beginPath(); rctx.ellipse(x, y, rw, rh, a, 0, Math.PI * 2); rctx.fill();
+        // dark joint line + crisp wet rim light on the upper edge
+        ctx.strokeStyle = 'rgba(4,8,20,0.82)'; ctx.lineWidth = 2.1;
+        ctx.beginPath(); ctx.ellipse(x, y, rw, rh, a, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = 'rgba(196,220,255,0.3)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.ellipse(x, y, rw * 0.84, rh * 0.84, a, Math.PI * 1.02, Math.PI * 1.62); ctx.stroke();
+      }
     }
   }
-  // soft snow dusting
-  for (let i = 0; i < 260; i++) {
-    const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * R;
-    const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr, r = 10 + rnd() * 46;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, 'rgba(235,244,255,0.35)'); g.addColorStop(1, 'rgba(235,244,255,0)');
-    ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  // large-scale weathering blotches (damp patches / worn traffic lanes)
+  for (let i = 0; i < 46; i++) {
+    const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * R, r = 44 + rnd() * 110;
+    const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+    const wg = ctx.createRadialGradient(x, y, 0, x, y, r);
+    wg.addColorStop(0, rnd() > 0.5 ? 'rgba(10,18,38,0.2)' : 'rgba(180,204,238,0.11)');
+    wg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = wg; ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  // golden inlay ring + star
-  ctx.strokeStyle = 'rgba(214,170,92,0.55)'; ctx.lineWidth = 6;
-  ctx.beginPath(); ctx.arc(cx, cy, R * 0.62, 0, Math.PI * 2); ctx.stroke();
-  ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(cx, cy, R * 0.66, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(cx, cy, R * 0.9, 0, Math.PI * 2); ctx.lineWidth = 5; ctx.stroke();
+  // snow dusting (same positions on both maps so gloss follows the snow)
+  const dust = [];
+  for (let i = 0; i < 300; i++) {
+    dust.push({ a: rnd() * Math.PI * 2, rr: Math.sqrt(rnd()) * R, r: 10 + rnd() * 50, al: 0.12 + rnd() * 0.22 });
+  }
+  for (const d of dust) {
+    const x = cx + Math.cos(d.a) * d.rr, y = cy + Math.sin(d.a) * d.rr;
+    const g1 = ctx.createRadialGradient(x, y, 0, x, y, d.r);
+    g1.addColorStop(0, `rgba(232,242,255,${d.al})`); g1.addColorStop(1, 'rgba(232,242,255,0)');
+    ctx.fillStyle = g1; ctx.fillRect(x - d.r, y - d.r, d.r * 2, d.r * 2);
+    const g2 = rctx.createRadialGradient(x, y, 0, x, y, d.r);
+    g2.addColorStop(0, `rgba(236,236,236,${Math.min(1, d.al * 3.2)})`); g2.addColorStop(1, 'rgba(236,236,236,0)');
+    rctx.fillStyle = g2; rctx.fillRect(x - d.r, y - d.r, d.r * 2, d.r * 2);
+  }
+  // frost-filled hairline cracks
+  for (let i = 0; i < 12; i++) {
+    let px = cx + (rnd() - 0.5) * R * 1.2, py = cy + (rnd() - 0.5) * R * 1.2, a = rnd() * Math.PI * 2;
+    const segs = 5 + Math.floor(rnd() * 5);
+    ctx.strokeStyle = 'rgba(190,214,246,0.35)'; ctx.lineWidth = 1.6;
+    rctx.strokeStyle = 'rgba(230,230,230,0.6)'; rctx.lineWidth = 2;
+    ctx.beginPath(); rctx.beginPath(); ctx.moveTo(px, py); rctx.moveTo(px, py);
+    for (let k = 0; k < segs; k++) {
+      a += (rnd() - 0.5) * 1.2;
+      const l = 12 + rnd() * 30;
+      px += Math.cos(a) * l; py += Math.sin(a) * l;
+      ctx.lineTo(px, py); rctx.lineTo(px, py);
+    }
+    ctx.stroke(); rctx.stroke();
+  }
+  // golden inlay rings
+  const goldRing = (rad, lw, alpha) => {
+    ctx.strokeStyle = `rgba(226,184,100,${alpha})`; ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.stroke();
+    rctx.strokeStyle = 'rgba(104,104,104,0.7)'; rctx.lineWidth = lw;
+    rctx.beginPath(); rctx.arc(cx, cy, rad, 0, Math.PI * 2); rctx.stroke();
+  };
+  goldRing(R * 0.62, 7, 0.62);
+  goldRing(R * 0.66, 2.5, 0.5);
+  goldRing(R * 0.9, 5, 0.5);
   // 8-point compass star inlay
   const starR = R * 0.42;
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
     const len = i % 2 === 0 ? starR : starR * 0.62;
     const w = i % 2 === 0 ? 0.12 : 0.08;
-    ctx.fillStyle = 'rgba(222,182,104,0.5)';
+    ctx.fillStyle = 'rgba(228,186,104,0.62)';
     ctx.beginPath();
     ctx.moveTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
     ctx.lineTo(cx + Math.cos(a + w + 1.2) * len * 0.22, cy + Math.sin(a + w + 1.2) * len * 0.22);
     ctx.lineTo(cx + Math.cos(a - w - 1.2) * len * 0.22, cy + Math.sin(a - w - 1.2) * len * 0.22);
     ctx.closePath(); ctx.fill();
   }
-  ctx.fillStyle = 'rgba(238,196,112,0.65)';
+  ctx.fillStyle = 'rgba(246,206,124,0.8)';
   ctx.beginPath(); ctx.arc(cx, cy, R * 0.07, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(246,206,124,0.55)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(cx, cy, R * 0.115, 0, Math.PI * 2); ctx.stroke();
   grain(ctx, size, size, rnd, 22, 4000);
-  return toTexture(c, { repeat: [1, 1] });
+  return { map: toTexture(mc, { aniso: 8 }), rough: toTexture(rc, { srgb: false, aniso: 8 }) };
 }
 
 // ------------------------------------------------------------
-// Lake ice
+// Lake ice — deep blue ice with ribbons, frost flowers, cracks & bubbles
 // ------------------------------------------------------------
 export function iceTextures(seed = 41, size = 512) {
   const c = makeCanvas(size, size), ctx = c.getContext('2d'), rnd = mulberry32(seed);
-  const g = ctx.createRadialGradient(size / 2, size / 2, 10, size / 2, size / 2, size * 0.62);
-  g.addColorStop(0, '#1d4a86'); g.addColorStop(0.55, '#163a6e'); g.addColorStop(1, '#122c56');
+  const g = ctx.createRadialGradient(size * 0.46, size * 0.44, 10, size / 2, size / 2, size * 0.68);
+  g.addColorStop(0, '#245596'); g.addColorStop(0.45, '#1a4380'); g.addColorStop(0.8, '#122f61'); g.addColorStop(1, '#0d2148');
   ctx.fillStyle = g; ctx.fillRect(0, 0, size, size);
+  // frozen "aurora" ribbons under the ice
+  ctx.save(); ctx.globalCompositeOperation = 'screen';
+  for (let i = 0; i < 7; i++) {
+    const y = size * (0.15 + rnd() * 0.7), amp = 20 + rnd() * 40, th = 24 + rnd() * 50;
+    const hue = i % 3 === 0 ? '150,210,255' : i % 3 === 1 ? '86,180,200' : '150,130,230';
+    const lg = ctx.createLinearGradient(0, y - th, 0, y + th);
+    lg.addColorStop(0, `rgba(${hue},0)`); lg.addColorStop(0.5, `rgba(${hue},${0.1 + rnd() * 0.08})`); lg.addColorStop(1, `rgba(${hue},0)`);
+    ctx.fillStyle = lg;
+    ctx.beginPath();
+    ctx.moveTo(-10, y);
+    for (let x = 0; x <= size + 10; x += 16) ctx.lineTo(x, y + Math.sin(x * 0.012 + i * 1.7) * amp);
+    for (let x = size + 10; x >= -10; x -= 16) ctx.lineTo(x, y + th + Math.sin(x * 0.01 + i * 2.3) * amp * 0.7);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
   // frozen clouds under the ice
-  for (let i = 0; i < 46; i++) {
+  for (let i = 0; i < 54; i++) {
     const x = rnd() * size, y = rnd() * size, r = 24 + rnd() * 90;
     const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
-    rg.addColorStop(0, rnd() > 0.5 ? 'rgba(120,175,240,0.16)' : 'rgba(200,225,255,0.12)');
+    rg.addColorStop(0, rnd() > 0.5 ? 'rgba(120,175,240,0.17)' : 'rgba(200,225,255,0.13)');
     rg.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = rg; ctx.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  // frost patches
-  for (let i = 0; i < 36; i++) {
-    const x = rnd() * size, y = rnd() * size, r = 14 + rnd() * 46;
+  // frost blooms & star-shaped frost flowers
+  for (let i = 0; i < 30; i++) {
+    const x = rnd() * size, y = rnd() * size, r = 10 + rnd() * 34;
     const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
-    rg.addColorStop(0, 'rgba(225,240,255,0.34)'); rg.addColorStop(1, 'rgba(225,240,255,0)');
+    rg.addColorStop(0, 'rgba(228,242,255,0.4)'); rg.addColorStop(1, 'rgba(228,242,255,0)');
     ctx.fillStyle = rg; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    if (rnd() > 0.55) {
+      ctx.strokeStyle = 'rgba(235,246,255,0.35)'; ctx.lineWidth = 1;
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + rnd();
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * r * 1.15, y + Math.sin(a) * r * 1.15); ctx.stroke();
+        for (const t of [0.45, 0.72]) {
+          const bx = x + Math.cos(a) * r * 1.15 * t, by = y + Math.sin(a) * r * 1.15 * t;
+          ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(a + 0.7) * r * 0.22, by + Math.sin(a + 0.7) * r * 0.22); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(a - 0.7) * r * 0.22, by + Math.sin(a - 0.7) * r * 0.22); ctx.stroke();
+        }
+      }
+    }
   }
-  // cracks
+  // cracks (recursive branches)
   const crack = (x, y, a, len, depth, w) => {
     let px = x, py = y, ang = a;
     ctx.strokeStyle = `rgba(215,235,255,${0.25 + rnd() * 0.3})`;
@@ -241,13 +695,23 @@ export function iceTextures(seed = 41, size = 512) {
     }
     ctx.stroke();
   };
-  for (let i = 0; i < 16; i++) crack(rnd() * size, rnd() * size, rnd() * Math.PI * 2, 60 + rnd() * 120, 2, 1.6);
+  for (let i = 0; i < 20; i++) crack(rnd() * size, rnd() * size, rnd() * Math.PI * 2, 70 + rnd() * 150, 2, 1.5);
+  // deep main fractures
+  for (let i = 0; i < 4; i++) crack(rnd() * size, rnd() * size, rnd() * Math.PI * 2, 230 + rnd() * 140, 3, 2.4);
+  // trapped bubbles
+  for (let i = 0; i < 130; i++) {
+    const x = rnd() * size, y = rnd() * size, r = 1.2 + rnd() * 2.8;
+    ctx.strokeStyle = `rgba(210,235,255,${0.25 + rnd() * 0.3})`; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = 'rgba(230,244,255,0.25)';
+    ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.3, r * 0.4, 0, Math.PI * 2); ctx.fill();
+  }
   // sparkle dots
-  for (let i = 0; i < 500; i++) {
+  for (let i = 0; i < 600; i++) {
     ctx.fillStyle = `rgba(230,242,255,${rnd() * 0.5})`;
     ctx.fillRect(rnd() * size, rnd() * size, 1.4, 1.4);
   }
-  return toTexture(c);
+  return toTexture(c, { aniso: 8 });
 }
 
 /** Frost ring composited on a plane larger than the lake */
@@ -413,6 +877,7 @@ export function windowNightTexture(w = 256, h = 256, seed = 91) {
 
 /** Build the texture registry once */
 export function createTextures() {
+  const plaza = plazaTextures(1024, 31);
   return {
     woodDark: woodTexture({ base: '#4b2f1b', dark: '#28170b', light: '#6b4828', planks: 5, seed: 5 }),
     woodMid: woodTexture({ base: '#6b4526', dark: '#3a2413', light: '#8b6038', planks: 6, seed: 6 }),
@@ -423,11 +888,15 @@ export function createTextures() {
     plasterA: plasterTexture('#d9cbb0', 3),
     plasterB: plasterTexture('#c8b294', 4),
     plasterC: plasterTexture('#b6c0d1', 5),
-    brick: plasterTexture('#7d4538', 8),
-    stone: plasterTexture('#6c7180', 12),
-    snowBump: snowBumpTexture(256, 11),
+    brick: brickTexture(512, 73),
+    stone: stoneTexture(512, 77),
+    shingle: shingleTexture(512, 67),
+    pineNeedle: pineTexture(256, 83),
+    windowGlow: windowGlowTexture(128),
+    snowBump: snowBumpTexture(512, 11),
     path: pathTexture(21),
-    plaza: plazaTexture(1024, 31),
+    plaza: plaza.map,
+    plazaRough: plaza.rough,
     ice: iceTextures(41),
     shore: lakeShoreTexture(16, 10, 43),
     dot: softDotTexture(128),

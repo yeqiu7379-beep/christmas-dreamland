@@ -65,9 +65,10 @@ export class Ground {
     this.terrain = terrain;
 
     // ---------- plaza ----------
+    // wet slate cobbles (glossy, per roughnessMap) dusted with snow (rough)
     const plazaMat = new THREE.MeshStandardMaterial({
-      map: tex.plaza, roughness: 0.62, metalness: 0.08, color: 0xdfe8fb,
-      bumpMap: tex.snowBump, bumpScale: 0.25,
+      map: tex.plaza, roughnessMap: tex.plazaRough, roughness: 1.0, metalness: 0.16, color: 0xeaf1ff,
+      bumpMap: tex.plaza, bumpScale: 0.55,
     });
     const plaza = new THREE.Mesh(new THREE.CircleGeometry(LAYOUT.plazaRadius, 72), plazaMat);
     plaza.rotation.x = -Math.PI / 2;
@@ -86,8 +87,8 @@ export class Ground {
     roadTex.needsUpdate = true;
     roadTex.repeat.set(1, 4.2);
     const roadMat = new THREE.MeshStandardMaterial({
-      map: roadTex, roughness: 0.48, metalness: 0.06, color: 0xd8e4fa,
-      bumpMap: tex.snowBump, bumpScale: 0.3,
+      map: roadTex, roughness: 0.4, metalness: 0.06, color: 0xdde7fb,
+      bumpMap: tex.snowBump, bumpScale: 0.6,
     });
     for (const r of LAYOUT.roads) {
       const road = new THREE.Mesh(new THREE.PlaneGeometry(r.width, r.end - r.start + 1.5), roadMat);
