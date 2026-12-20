@@ -103,14 +103,14 @@ export function createMaterials(tex, pbr) {
     pine3: std({ map: tex.pineNeedle, color: 0x1c4234, roughness: 0.93, bumpMap: tex.pineNeedle, bumpScale: 0.16 }),
     pineFar: std({ color: 0xffffff, roughness: 1.0 }),
     trunk: pbrMat('bark', { color: 0x9a8b7d, roughness: 1.0, normalScale: 1.25, ao: 0.75, env: 0.35, tile: 1.15 }),
-    // real fir twig cards (Poly Haven fir_tree_01 atlas, re-graded to moonlit fir green):
+    // real fir twig cards (Poly Haven fir_tree_01 atlas, re-graded to a deep neutral pine green):
     firBough: std({
-      map: pbr.fir.map, color: 0xeaf5ec,
+      map: pbr.fir.map, color: 0xf5f6ea,
       normalMap: pbr.fir.normal, normalScale: new THREE.Vector2(0.7, 0.7),
       roughnessMap: pbr.fir.arm, roughness: 0.96, metalness: 0.0,
       aoMap: pbr.fir.arm, aoMapIntensity: 0.35,
       // faint self-coloured fill (fake translucency) so shaded needles stay deep green under the cool moonlight
-      emissive: 0xffffff, emissiveMap: pbr.fir.map, emissiveIntensity: 0.28,
+      emissive: 0xffffff, emissiveMap: pbr.fir.map, emissiveIntensity: 0.30,
       alphaTest: 0.42, side: THREE.DoubleSide, envMapIntensity: 0.2,
     }),
     // matching depth material so the alpha-cut twigs cast proper lacy shadows

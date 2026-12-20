@@ -28,9 +28,11 @@ export function walkHeight(x, z) {
   return terrainHeight(x, z);
 }
 
-/** Soft snow-creep mask for the plaza overlay (uv 0..1 spans the overlay disc).
- *  Clear wet cobbles around the tree, organic snow drifts creeping in from the rim,
- *  feathered to zero at the disc edge so no hard circular seam ever shows. */
+/** Snow blanket mask for the plaza overlay (uv 0..1 spans the overlay disc).
+ *  Most of the square lies under a deep snow blanket; only a few beaten patches of wet
+ *  cobbles stay exposed — around the tree foot, along the busiest paths to the doors and
+ *  where the wind swept the snow aside — so the lamps still glint on wet stone.
+ *  Feathered to zero at the disc edge so no hard circular seam ever shows. */
 function plazaSnowMask(size = 512, seed = 311) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
@@ -46,26 +48,28 @@ function plazaSnowMask(size = 512, seed = 311) {
       const nx = (x / size) * 2 - 1, ny = (y / size) * 2 - 1;
       const r = Math.hypot(nx, ny);          // 1.0 = plaza rim (overlay radius = R + 0.3 m)
       const ang = Math.atan2(ny, nx);
-      // organic noisy edges for the snow creep (two octaves: big tongues + fine scallops)
+      // organic noisy edges: big drift shapes, fine scallops, broad coverage variation
       const n1 = fbm(nx * 3.4 + 11.3, ny * 3.4 - 4.7, 3) - 0.5;
       const n2 = fbm(nx * 9.0 - 2.2, ny * 9.0 + 6.1, 2) - 0.5;
-      // clear lanes take the snow away
+      const n3 = fbm(nx * 1.7 + 3.3, ny * 1.7 + 8.4, 2) - 0.5;
+      // 1) beaten clearing wrapping the tree foot — wet cobbles show near the stone ring
+      const bare = smoothstep(0.47, 0.21, r + n1 * 0.28 + n2 * 0.06);
+      // 2) footpaths trampled out to the four doors
       let lane = 0;
       for (const L of lanes) {
         let da = Math.abs(ang - L.a); if (da > Math.PI) da = Math.PI * 2 - da;
-        const w = L.w * (0.5 + 1.0 * smoothstep(0.2, 0.85, r));
-        lane = Math.max(lane, smoothstep(w, 0.0, da) * smoothstep(L.r0, L.r0 + 0.18, r) * (1 - smoothstep(0.78, 0.92, r)));
+        const w = L.w * (0.40 + 0.80 * smoothstep(0.2, 0.85, r));
+        lane = Math.max(lane, smoothstep(w, w * 0.25, da + n2 * 0.08) * smoothstep(L.r0, L.r0 + 0.14, r) * (1 - smoothstep(0.86, 0.97, r)));
       }
-      // drift tongues licking in from the rim (strongest around r ~ 0.8 – 0.97)
-      let drift = smoothstep(0.62, 0.94, r + n1 * 0.3 + n2 * 0.09);
+      // 3) a few small bare patches where the wind swept the snow aside
+      const patches = smoothstep(0.54, 0.70, fbm(nx * 2.6 - 5.6, ny * 2.6 + 1.9, 3) + n3 * 0.55)
+        * smoothstep(0.30, 0.46, r) * (1 - smoothstep(0.80, 0.95, r));
+      // how much wet stone stays exposed at this point
+      const exposed = clamp(Math.max(bare, lane * 0.92, patches * 0.9), 0, 1);
+      // snow everywhere else; keep a faint frost dusting inside the clearings
+      let a = Math.max(1.0 - exposed, 0.06 + 0.04 * smoothstep(0.25, 0.8, r));
       // solid snow collar right at the plaza rim so the cobble disc edge is fully hidden
-      const rim = smoothstep(0.925, 0.968, r);
-      // a handful of soft snow patches drifting across the middle
-      const patch = smoothstep(0.2, 0.34, fbm(nx * 2.2 - 5.6, ny * 2.2 + 1.9, 3) * smoothstep(0.35, 0.75, r) + 0.06) * 0.55;
-      let a = Math.max(drift, patch, rim);
-      a *= 1.0 - lane * 0.9;
-      // faint frost dusting between the cobbles everywhere in the middle
-      a = Math.max(a, (0.05 + 0.07 * smoothstep(0.25, 0.8, r)) * (1 - lane * 0.5));
+      a = Math.max(a, smoothstep(0.915, 0.96, r));
       // feather out to nothing just past the rim (over the open terrain snow, no step)
       a *= 1.0 - smoothstep(0.985, 1.0, r);
       a = clamp(a, 0, 1);
