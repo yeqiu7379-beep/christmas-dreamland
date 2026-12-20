@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070d20" />
+  <title>Christmas Dreamland · 圣诞梦境</title>
+  <meta name="description" content="Christmas Dreamland — 一座可以走入、探索与互动的电影感 3D 圣诞小镇。" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Christmas Dreamland · 圣诞梦境" />
+  <meta property="og:description" content="一座只在初雪夜里出现的冬日小镇：走进灯火，装点巨松，寻找藏起来的礼物。" />
+  <meta property="og:image" content="https://yeqiu7379-beep.github.io/christmas-dreamland/preview/og-cover.jpg" />
+  <meta property="og:url" content="https://yeqiu7379-beep.github.io/christmas-dreamland/" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1330'/%3E%3Cpath d='M32 9l6.8 15.2L55 26l-12 11.4L46 54 32 45.6 18 54l3-16.6L9 26l16.2-1.8z' fill='%23f3c76b'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/addons/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <canvas id="scene" aria-label="Christmas Dreamland 3D scene"></canvas>
+
+    <!-- ============ INTRO / LOADING ============ -->
+    <section id="intro" class="overlay">
+      <div class="intro-inner">
+        <p class="eyebrow">A Winter's Tale · MMXXVI</p>
+        <h1 class="title">Christmas <span>Dreamland</span></h1>
+        <p class="title-cn">圣 诞 梦 境</p>
+        <p class="subtitle">一座只在初雪夜里出现的冬日小镇。<br />走进灯火，装点巨松，寻找藏起来的礼物。</p>
+
+        <div class="loader" id="loader">
+          <div class="loader-track"><div class="loader-bar" id="loaderBar"></div></div>
+          <div class="loader-meta"><span id="loaderText">正在唤醒雪夜…</span><span id="loaderPct">0%</span></div>
+        </div>
+
+        <button id="enterBtn" class="btn-gold" disabled>
+          <span class="btn-gold-inner">推门而入</span>
+        </button>
+        <p class="intro-foot">建议佩戴耳机 · 鼠标拖拽旋转视角 · WASD 漫游小镇</p>
+      </div>
+      <div class="intro-glow"></div>
+    </section>
+
+    <!-- ============ HUD ============ -->
+    <div id="hud" class="hud is-hidden">
+      <header class="hud-top">
+        <div class="brand glass-soft">
+          <svg class="brand-star" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.6 5.9 6.4.6-4.8 4.3 1.4 6.3L12 16.5 6.4 19.7 7.8 13.4 3 9.1l6.4-.6z"/></svg>
+          <div class="brand-text">
+            <strong>Christmas Dreamland</strong>
+            <span>圣 诞 梦 境</span>
+          </div>
+        </div>
+        <div class="hud-chips">
+          <div class="chip glass-soft" id="chipWeather" title="当前天气">
+            <svg viewBox="0 0 24 24" class="ico"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></svg>
+            <span id="chipWeatherText">小雪</span>
+          </div>
+          <div class="chip glass-soft" id="chipGifts" title="已找到的神秘礼物">
+            <svg viewBox="0 0 24 24" class="ico"><rect x="3.5" y="9" width="17" height="11.5" rx="1.5"/><path d="M3.5 13h17M12 9v11.5M12 9c-2.2 0-4.4-.7-4.4-2.6C7.6 4.9 9 4.4 10 4.9c1.2.6 2 2.3 2 4.1zm0 0c2.2 0 4.4-.7 4.4-2.6 0-1.5-1.4-2-2.4-1.5-1.2.6-2 2.3-2 4.1z"/></svg>
+            <span id="chipGiftsText">0 / 6</span>
+          </div>
+        </div>
+      </header>
+
+      <div id="exitBar" class="exit-bar is-hidden">
+        <span>壁炉小屋 · 炉火正暖</span>
+        <button id="btnExitCabin" class="btn-ghost">离开小屋 <kbd>Esc</kbd></button>
+      </div>
+
+      <div id="prompt" class="prompt is-hidden"><span class="prompt-dot"></span><span id="promptText"></span></div>
+
+      <div id="toastWrap" class="toast-wrap" aria-live="polite"></div>
+
+      <div class="hud-bottom">
+        <div class="hintbar glass-soft" id="hintbar">
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 漫游</span>
+          <i></i><span><kbd>Shift</kbd> 疾行</span>
+          <i></i><span>拖拽 旋转视角</span>
+          <i></i><span>滚轮 远近</span>
+          <i></i><span>点击 与场景互动</span>
+        </div>
+
+        <nav class="dock glass" id="dock" aria-label="功能面板">
+          <button class="dock-btn" data-panel="tree" title="圣诞树">
+            <svg viewBox="0 0 24 24" class="ico"><path d="M12 2.8l4.2 5.6h-2.3l3.4 5.1h-2.6l3.8 5.6H5.5l3.8-5.6H6.7l3.4-5.1H7.8z"/><path d="M12 19.1v2.6"/></svg>
+            <span>圣诞树</span>
+          </button>
+          <button class="dock-btn" data-panel="weather" title="天气">
+            <svg viewBox="0 0 24 24" class="ico"><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4M18.7 5.3L5.3 18.7"/></svg>
+            <span>风雪</span>
+          </button>
+          <button class="dock-btn" data-panel="gifts" title="神秘礼物">
+            <svg viewBox="0 0 24 24" class="ico"><rect x="3.5" y="9" width="17" height="11.5" rx="1.5"/><path d="M3.5 13h17M12 9v11.5M12 9c-2.2 0-4.4-.7-4.4-2.6C7.6 4.9 9 4.4 10 4.9c1.2.6 2 2.3 2 4.1zm0 0c2.2 0 4.4-.7 4.4-2.6 0-1.5-1.4-2-2.4-1.5-1.2.6-2 2.3-2 4.1z"/></svg>
+            <span>礼物</span>
+          </button>
+          <button class="dock-btn" data-panel="music" title="音乐">
+            <svg viewBox="0 0 24 24" class="ico"><path d="M9 18.2V5.6l10-2v12.6"/><circle cx="6.6" cy="18.2" r="2.4"/><circle cx="16.6" cy="16.2" r="2.4"/></svg>
+            <span>音乐</span>
+          </button>
+          <button class="dock-btn" data-panel="settings" title="设置">
+            <svg viewBox="0 0 24 24" class="ico"><circle cx="12" cy="12" r="3.1"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8"/></svg>
+            <span>设置</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- ============ SIDE PANEL ============ -->
+      <aside id="panel" class="panel glass is-hidden" aria-hidden="true">
+        <div class="panel-head">
+          <div>
+            <p class="panel-kicker" id="panelKicker">CONTROL</p>
+            <h2 id="panelTitle">控制面板</h2>
+          </div>
+          <button id="panelClose" class="icon-btn" title="收起面板" aria-label="收起面板">
+            <svg viewBox="0 0 24 24" class="ico"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13"/></svg>
+          </button>
+        </div>
+
+        <!-- TREE -->
+        <section class="panel-body" data-body="tree">
+          <div class="card">
+            <div class="card-row">
+              <div>
+                <p class="label">巨松状态</p>
+                <p class="value" id="treeStatus">尚未点亮 · 静候星火</p>
+              </div>
+              <span class="badge" id="treeLitBadge">未点亮</span>
+            </div>
+            <button id="btnIgnite" class="btn-gold btn-block"><span class="btn-gold-inner">点亮圣诞树</span></button>
+          </div>
+
+          <div class="group">
+            <p class="group-title">彩灯颜色</p>
+            <div class="swatches" id="treeColors">
+              <button class="swatch is-active" data-palette="warm" title="暖金" style="--c:#ffb64d;--c2:#ffe2a8"></button>
+              <button class="swatch" data-palette="ice" title="冰蓝" style="--c:#6fc8ff;--c2:#d8f2ff"></button>
+              <button class="swatch" data-palette="ruby" title="红宝石" style="--c:#ff4d5e;--c2:#ffc0c6"></button>
+              <button class="swatch" data-palette="emerald" title="祖母绿" style="--c:#3fe08f;--c2:#c4ffe0"></button>
+              <button class="swatch" data-palette="rose" title="玫瑰金" style="--c:#ff7fb0;--c2:#ffd6e6"></button>
+              <button class="swatch" data-palette="aurora" title="极光" style="--c:#7df9ff;--c2:#c58bff"></button>
+            </div>
+          </div>
+
+          <div class="group">
+            <p class="group-title">灯光模式</p>
+            <div class="seg" id="treeModes">
+              <button data-mode="steady" class="is-active">常亮</button>
+              <button data-mode="twinkle">闪烁</button>
+              <button data-mode="chase">流光</button>
+              <button data-mode="aurora">彩虹</button>
+              <button data-mode="breath">呼吸</button>
+            </div>
+          </div>
+
+          <div class="group">
+            <p class="group-title">手作装饰</p>
+            <div class="card-row">
+              <div>
+                <p class="value"><span id="ornCount">0</span> / 30 枚挂饰</p>
+                <p class="hint">点击广场中央的巨型圣诞树，即可亲手挂上一枚新的彩球。</p>
+              </div>
+              <svg viewBox="0 0 24 24" class="ico ico-lg"><circle cx="12" cy="13" r="6.2"/><path d="M12 4.2v2.6M9.4 3.4h5.2M9 10.5c.8-.9 1.8-1 2.6-.4"/></svg>
+            </div>
+            <div class="orn-dots" id="ornDots"></div>
+          </div>
+        </section>
+
+        <!-- WEATHER -->
+        <section class="panel-body" data-body="weather">
+          <div class="group">
+            <p class="group-title">天气预设</p>
+            <div class="seg seg-3" id="weatherPresets">
+              <button data-preset="light">小雪</button>
+              <button data-preset="snow" class="is-active">中雪</button>
+              <button data-preset="blizzard">暴雪</button>
+            </div>
+          </div>
+
+          <div class="group">
+            <div class="range-head"><span class="group-title">雪花密度</span><span class="range-val" id="densityVal">55%</span></div>
+            <input type="range" id="densityRange" min="0" max="100" value="55" />
+          </div>
+
+          <div class="group">
+            <div class="range-head"><span class="group-title">风向</span><span class="range-val" id="windDirVal">西北风 · 315°</span></div>
+            <input type="range" id="windDirRange" min="0" max="360" value="315" />
+            <div class="compass" id="compass"><span class="compass-arrow" id="compassArrow"></span><span class="c n">北</span><span class="c e">东</span><span class="c s">南</span><span class="c w">西</span></div>
+          </div>
+
+          <div class="group">
+            <div class="range-head"><span class="group-title">风力</span><span class="range-val" id="windStrVal">轻柔</span></div>
+            <input type="range" id="windStrRange" min="0" max="100" value="28" />
+          </div>
+
+          <div class="card card-quiet">
+            <div class="stat-grid">
+              <div><p class="label">飘雪粒子</p><p class="value" id="statFlakes">—</p></div>
+              <div><p class="label">能见度</p><p class="value" id="statVis">—</p></div>
+              <div><p class="label">体感</p><p class="value" id="statFeel">—</p></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- GIFTS -->
+        <section class="panel-body" data-body="gifts">
+          <div class="card">
+            <div class="card-row">
+              <div>
+                <p class="label">神秘礼物</p>
+                <p class="value"><span id="giftFound">0</span> / 6 已开启</p>
+              </div>
+              <span class="badge" id="giftBadge">藏于雪夜</span>
+            </div>
+            <div class="progress"><div class="progress-bar" id="giftProgressBar"></div></div>
+            <p class="hint">六只礼物盒散落在小镇各处，靠近时它们会闪烁微光。礼品店老板或许知道其中一只的下落。</p>
+          </div>
+          <ul class="gift-list" id="giftList"></ul>
+        </section>
+
+        <!-- MUSIC -->
+        <section class="panel-body" data-body="music">
+          <div class="card now-playing">
+            <p class="label">正在播放</p>
+            <p class="np-title" id="trackNow">Silent Night · 平安夜</p>
+            <p class="np-sub" id="trackNowSub">八音盒与弦乐 · 慢板</p>
+            <div class="player">
+              <button id="btnPrev" class="icon-btn" title="上一首"><svg viewBox="0 0 24 24" class="ico"><path d="M6 5v14M19 5.5l-10 6.5 10 6.5z"/></svg></button>
+              <button id="btnPlay" class="play-btn" title="播放 / 暂停"><svg viewBox="0 0 24 24" class="ico ico-fill" id="playIcon"><path d="M7 4.5l12 7.5-12 7.5z"/></svg></button>
+              <button id="btnNext" class="icon-btn" title="下一首"><svg viewBox="0 0 24 24" class="ico"><path d="M18 5v14M5 5.5l10 6.5-10 6.5z"/></svg></button>
+            </div>
+            <div class="eq" id="eq"><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="group">
+            <p class="group-title">曲目</p>
+            <div class="track-list" id="trackList"></div>
+          </div>
+          <div class="group">
+            <div class="range-head"><span class="group-title">音乐音量</span><span class="range-val" id="musicVolVal">70%</span></div>
+            <input type="range" id="musicVol" min="0" max="100" value="70" />
+          </div>
+          <div class="group">
+            <div class="range-head"><span class="group-title">音效音量</span><span class="range-val" id="sfxVolVal">80%</span></div>
+            <input type="range" id="sfxVol" min="0" max="100" value="80" />
+          </div>
+          <div class="group toggles">
+            <button class="toggle-row" id="toggleMusic" aria-pressed="true"><span>背景音乐</span><i class="switch"></i></button>
+            <button class="toggle-row" id="toggleSfx" aria-pressed="true"><span>场景音效</span><i class="switch"></i></button>
+            <button class="toggle-row" id="toggleAmbience" aria-pressed="true"><span>风雪与炉火环境声</span><i class="switch"></i></button>
+          </div>
+        </section>
+
+        <!-- SETTINGS -->
+        <section class="panel-body" data-body="settings">
+          <div class="group">
+            <p class="group-title">画质</p>
+            <div class="seg seg-3" id="qualitySeg">
+              <button data-quality="low">流畅</button>
+              <button data-quality="medium">均衡</button>
+              <button data-quality="high" class="is-active">电影</button>
+            </div>
+            <p class="hint" id="qualityHint">高画质：全特效、高清阴影与高密度飘雪。</p>
+          </div>
+          <div class="group toggles">
+            <button class="toggle-row" id="toggleBloom" aria-pressed="true"><span>柔光泛光 Bloom</span><i class="switch"></i></button>
+            <button class="toggle-row" id="toggleShadows" aria-pressed="true"><span>月光阴影</span><i class="switch"></i></button>
+          </div>
+          <div class="group">
+            <button id="btnResetView" class="btn-ghost btn-block">回到圣诞广场</button>
+          </div>
+          <div class="card card-quiet">
+            <p class="label">操作说明</p>
+            <ul class="keys">
+              <li><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 方向键</span><em>漫游小镇</em></li>
+              <li><span><kbd>Shift</kbd></span><em>疾行</em></li>
+              <li><span>鼠标左键拖拽</span><em>旋转视角</em></li>
+              <li><span>滚轮</span><em>拉近 / 拉远镜头</em></li>
+              <li><span>单击场景物体</span><em>互动</em></li>
+              <li><span><kbd>Esc</kbd></span><em>离开小屋 / 关闭面板</em></li>
+            </ul>
+          </div>
+        </section>
+      </aside>
+
+      <!-- ============ MODAL ============ -->
+      <div id="modal" class="modal is-hidden" role="dialog" aria-modal="true">
+        <div class="modal-card glass" id="modalCard">
+          <div class="modal-seal" id="modalSeal">✦</div>
+          <p class="modal-kicker" id="modalKicker">A GIFT FOR YOU</p>
+          <h3 class="modal-title" id="modalTitle">一份来自雪夜的祝福</h3>
+          <p class="modal-text" id="modalText"></p>
+          <p class="modal-sub" id="modalSub"></p>
+          <div class="modal-actions" id="modalActions"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="fade" class="fade"></div>
+    <div id="fatal" class="fatal is-hidden"></div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

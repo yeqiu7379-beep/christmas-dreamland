@@ -1,0 +1,664 @@
+// ============================================================
+// Christmas Dreamland — Main entry
+// Wires together scene, world, weather, lighting, interaction,
+// audio and UI, then drives the render loop.
+// ============================================================
+import * as THREE from 'three';
+import { SceneManager, QUALITY_PRESETS } from './core/SceneManager.js';
+import { createTextures } from './core/Textures.js';
+import { createMaterials } from './world/Materials.js';
+import { LightManager } from './systems/LightManager.js';
+import { WeatherSystem, WEATHER_PRESETS, compassName } from './systems/WeatherSystem.js';
+import { InteractionSystem } from './systems/InteractionSystem.js';
+import { SparkBurstSystem } from './systems/Particles.js';
+import { AudioSystem } from './systems/AudioSystem.js';
+import { UIController } from './ui/UIController.js';
+import { World } from './world/World.js';
+import { LAYOUT } from './world/Layout.js';
+import { PALETTES, LIGHT_MODES, treeRadiusAt } from './world/TreeSystem.js';
+import { BLESSINGS } from './entities/GiftSystem.js';
+import { clamp, damp, TAU } from './core/Utils.js';
+
+const STORE_KEY = 'christmas_dreamland_prefs_v1';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
+
+const HOUSE_STORIES = [
+  { title: '姜饼香的小屋', text: '窗台上晾着刚出炉的姜饼，糖霜还没干透。屋里传来孩子们数着日子等雪的声音。', sub: 'A house that smells of gingerbread.' },
+  { title: '挂满干花的小屋', text: '门廊上挂着风干的松枝与橙片，屋主说，这是把夏天晒干，留给冬天慢慢闻。', sub: 'Summer, dried and saved for winter.' },
+  { title: '钟表匠的小屋', text: '阁楼的圆窗后摆满了各式各样的钟。奇怪的是，它们都停在了同一个下雪的午夜。', sub: 'Every clock stopped at the same snowy midnight.' },
+  { title: '看书人的小屋', text: '暖黄的灯下摊开着一本旧童话，最后一页写着：“读到这里的人，今夜会做一个好梦。”', sub: 'A storybook left open under a warm lamp.' },
+];
+
+class ChristmasDreamland {
+  constructor() {
+    this.t = 0;
+    this._timeline = [];
+    this._uiTimer = 0;
+    this.settings = {
+      quality: 'high',
+      bloom: true,
+      shadows: true,
+      musicVol: 0.7,
+      sfxVol: 0.8,
+      musicOn: true,
+      sfxOn: true,
+      ambienceOn: true,
+    };
+    this.prefs = this._loadPrefs();
+    this.qualityKey = this.prefs.quality || null;
+    this.giftHinted = new Set();
+    this.entered = false;
+    this._lastWeatherChip = '';
+  }
+
+  _loadPrefs() {
+    try { return JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  _savePrefs() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(this.prefs)); } catch (e) { /* ignore */ }
+  }
+  after(delay, fn) { this._timeline.push({ at: this.t + delay, fn }); }
+  _runTimeline() {
+    if (!this._timeline.length) return;
+    const due = [];
+    this._timeline = this._timeline.filter((item) => {
+      if (item.at <= this.t) { due.push(item); return false; }
+      return true;
+    });
+    due.forEach((d) => { try { d.fn(); } catch (e) { console.warn(e); } });
+  }
+
+  // ============================================================
+  // Boot sequence
+  // ============================================================
+  async boot() {
+    this.ui = new UIController(this._uiHandlers());
+    // touch / phone detection (coarse pointer without a fine pointer available)
+    const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const fine = !!(window.matchMedia && window.matchMedia('(any-pointer: fine)').matches);
+    this.touchMode = coarse || ((navigator.maxTouchPoints || 0) > 0 && !fine);
+    this.ui.setTouchMode(this.touchMode);
+    this.ui.setProgress(4, '正在唤醒雪夜…');
+    await nextFrame();
+
+    const canvas = document.getElementById('scene');
+    try {
+      this.sm = new SceneManager(canvas);
+    } catch (err) {
+      console.error(err);
+      this.ui.showFatal('无法初始化 WebGL 渲染器。请使用支持 WebGL2 的桌面浏览器（Chrome / Edge / Firefox / Safari 最新版），并确认已开启硬件加速。');
+      return;
+    }
+    this.scene = this.sm.scene;
+    this.camera = this.sm.camera;
+
+    // quality: saved preference → auto-detect (phones default to 流畅 so roaming stays smooth)
+    const qKey = this.qualityKey || (this.touchMode ? 'low' : (this.sm.autoQuality || 'high'));
+    this.qualityKey = qKey;
+    if (this.prefs.shadows !== undefined) this.settings.shadows = this.prefs.shadows;
+    if (this.prefs.bloom !== undefined) this.settings.bloom = this.prefs.bloom;
+
+    this.ui.setProgress(14, '研磨雪夜的色彩与木纹…');
+    await nextFrame();
+    this.tex = createTextures();
+    this.M = createMaterials(this.tex);
+
+    this.ui.setProgress(28, '点亮月光与街灯…');
+    await nextFrame();
+    this.light = new LightManager(this.scene);
+
+    this.ui.setProgress(42, '搭建冬日小镇与圣诞巨松…');
+    await nextFrame();
+    this.particles = new SparkBurstSystem(this.scene);
+    this.weather = new WeatherSystem(this.scene, this.tex);
+    this.interaction = new InteractionSystem(this.camera, canvas);
+    this.audio = new AudioSystem();
+    this.world = new World(this.scene, {
+      tex: this.tex, M: this.M, light: this.light, interaction: this.interaction, particles: this.particles,
+    });
+    this.outdoorFog = this.scene.fog;
+    this.interiorFog = new THREE.FogExp2(0x150d08, 0.02);
+    this.outdoorBg = new THREE.Color(0x070d20);
+    this.interiorBg = new THREE.Color(0x0b0706);
+
+    this.ui.setProgress(74, '藏好礼物，生起炉火…');
+    await nextFrame();
+    this._wireWorldCallbacks();
+    this._wireInteraction();
+
+    this.ui.setProgress(90, '等待初雪落下…');
+    await nextFrame();
+
+    // initial state
+    this.applyQuality(this.qualityKey, false);
+    this.weather.setPreset('snow');
+    this.weather.setWindAngle(315);
+    this.syncWeatherUI(true);
+    this.syncGiftUI();
+    this.syncMusicUI();
+    this.ui.refreshTree({ lit: false, palette: 'warm', mode: 'steady', ornCount: 0, orbColors: [] });
+    this.ui.refreshSettings({ quality: this.qualityKey, bloom: this.settings.bloom, shadows: this.settings.shadows, hint: QUALITY_PRESETS[this.qualityKey].hint });
+
+    // hidden-tab safety for the audio scheduler
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && this.audio.ready && this.audio.playing) {
+        this.audio._loopStart = this.audio.ctx.currentTime + 0.15;
+        this.audio._idx = 0;
+      }
+    });
+
+    this.ui.setProgress(100, '雪夜已就绪');
+    await sleep(260);
+    this.ui.finishLoading();
+
+    this._last = performance.now();
+    this._loop = this._loop.bind(this);
+    requestAnimationFrame(this._loop);
+  }
+
+  // ============================================================
+  // Wiring
+  // ============================================================
+  _wireWorldCallbacks() {
+    const tree = this.world.tree;
+    const gifts = this.world.gifts;
+    const cabin = this.world.cabinInterior;
+
+    tree.onOrnament = null;
+
+    gifts.onLidPop = () => {};
+    gifts.onReveal = (gift, blessing) => {
+      const found = gifts.foundCount();
+      const total = gifts.gifts.length;
+      this.syncGiftUI();
+      this.ui.refreshGifts(this._giftListData(), found, total);
+      const all = found >= total;
+      this.ui.showModal({
+        kicker: all ? 'ALL GIFTS FOUND · 圆满' : `MYSTERY GIFT · ${found} / ${total}`,
+        title: blessing.title,
+        text: blessing.text,
+        sub: blessing.sub,
+        seal: blessing.seal,
+        actions: [{
+          label: all ? '迎接极光与烟花' : '收下祝福',
+          primary: true,
+          onClick: () => {
+            this.ui.hideModal();
+            this.audio.sfx('ui');
+            if (all) this.celebrate();
+          },
+        }],
+      });
+      this.ui.pulseChip(this.ui.elChipGifts);
+    };
+    gifts.onOpenedCount = () => {};
+
+    cabin.onStockingOpened = (i, surprise, pos) => {
+      this.particles.burst(pos, { count: 34, colors: [surprise.color, 0xffe1a1, 0xfff3d6], speed: 2.3, spread: 0.35, life: 1.1, gravity: -2.2, size: 0.2, upBias: 1.6 });
+    };
+    cabin.onFireToggled = (on) => {
+      this.audio.sfx('toggleFire', { on });
+    };
+  }
+
+  _wireInteraction() {
+    this.interaction.onHover = (info, x, y) => {
+      this.ui.setPrompt(info, x, y);
+    };
+    this.interaction.onClick = (info, hit) => this._handleClick(info, hit);
+    window.addEventListener('keydown', (e) => {
+      if (e.code !== 'Escape') return;
+      if (this.ui.modalOpen) this.ui.hideModal();
+      else if (this.world && this.world.inCabin) this.exitCabin();
+      else if (this.ui.activePanel) this.ui.closePanel();
+    });
+  }
+
+  _handleClick(info, hit) {
+    if (!this.entered) return;
+    const audio = this.audio;
+    switch (info.type) {
+      case 'tree': {
+        const tree = this.world.tree;
+        const res = tree.addOrnament();
+        if (!res) { this.ui.toast('树上已经挂满了 30 枚彩球，不能再挂啦', { icon: '✦' }); return; }
+        const wp = res.position.clone();
+        const col = new THREE.Color(res.color);
+        this.particles.burst(wp, {
+          count: 22, colors: [res.color, 0xffe9b8, 0xffffff], speed: 2.4, spread: 0.25, life: 0.85, gravity: -2.2, size: 0.2, upBias: 1.0,
+          dir: new THREE.Vector3(wp.x, 0, wp.z).normalize().multiplyScalar(0.6),
+        });
+        audio.sfx('ornament');
+        const n = tree.ornamentCount;
+        this.ui.refreshTree({ ornCount: n, orbColors: this._ornColorList(n) });
+        if (n === 1) this.ui.toast('第一枚彩球挂上了巨松，继续点击可以为它添上新装饰', { icon: '✦' });
+        else if (n === 30) this.ui.toast('三十枚彩球已全部挂好——这棵圣诞树独一无二', { icon: '✦', duration: 4600 });
+        break;
+      }
+      case 'gift': {
+        const gift = this.world.gifts.gifts[info.index];
+        if (!gift) return;
+        if (gift.found || gift.opening) { this.ui.toast('这份礼物已经开启过了，去别处找找看吧', { icon: '✦' }); return; }
+        if (this.world.gifts.open(gift)) {
+          audio.sfx('gift');
+          this.giftHinted.add(gift.def.id);
+        }
+        break;
+      }
+      case 'house': this._showHouseCard(info.index); break;
+      case 'building': this._showBuildingCard(info.id); break;
+      case 'stocking': {
+        const s = this.world.cabinInterior.openStocking(info.index);
+        if (!s) { this.ui.toast('这只圣诞袜已经空了，看看别的袜子吧', { icon: '🧦' }); return; }
+        audio.sfx('stocking');
+        break;
+      }
+      case 'fire': {
+        this.world.cabinInterior.toggleFire();
+        break;
+      }
+      case 'exit': this.exitCabin(); break;
+    }
+  }
+
+  _ornColorList(n) {
+    const cols = ['#e8b04e', '#c22b3c', '#3a63c8', '#d9739f', '#2f9c6a', '#dfe6f2', '#c9743a'];
+    return Array.from({ length: n }, (_, i) => cols[i % cols.length]);
+  }
+  _giftListData() {
+    const names = this.world.gifts.gifts.map((g) => g.def);
+    return names.map((def, i) => {
+      const gift = this.world.gifts.gifts[i];
+      return {
+        name: def.name,
+        clue: def.clue,
+        found: gift.found,
+        hinted: this.giftHinted.has(def.id),
+        blessingTitle: gift.found ? (this._blessingTitle(def.id)) : '',
+      };
+    });
+  }
+  _blessingTitle(id) {
+    return BLESSINGS[id] ? BLESSINGS[id].title : '';
+  }
+
+  // ============================================================
+  // Building cards
+  // ============================================================
+  _showHouseCard(i) {
+    const s = HOUSE_STORIES[i % HOUSE_STORIES.length];
+    this.audio.sfx('chime');
+    this.ui.showModal({
+      kicker: `OLD TOWN HOUSE · No.${i + 1}`,
+      title: s.title, text: s.text, sub: s.sub, seal: '❈',
+      actions: [
+        { label: '在门前许个愿', primary: true, onClick: () => { this.ui.hideModal(); this.audio.sfx('chime'); this._sparkleAtHouse(i); this.ui.toast('屋檐上有细雪被风轻轻扬起 ✦'); } },
+        { label: '继续漫步', onClick: () => this.ui.hideModal() },
+      ],
+    });
+  }
+
+  _sparkleAtHouse(i) {
+    const h = this.world.houses[i];
+    if (!h) return;
+    const p = new THREE.Vector3(0, h.wallTop + 0.6, h.d / 2 + 1.2).applyMatrix4(h.group.matrixWorld);
+    this.particles.burst(p, { count: 40, colors: [0xffe1a1, 0xfff3d6, 0xbfe0ff], speed: 2.6, spread: 0.8, life: 1.4, gravity: -1.2, size: 0.24, upBias: 1.8 });
+  }
+
+  _showBuildingCard(id) {
+    const audio = this.audio;
+    if (id === 'cabin') { this.enterCabin(); return; }
+    if (id === 'giftshop') {
+      const def = this.world.gifts.hintGift(14);
+      audio.sfx('chime');
+      if (!def) {
+        this.ui.showModal({
+          kicker: 'GIFT SHOP · 礼品店', title: '礼品店老板的祝福',
+          text: '“六份礼物都被你找到啦？那我的橱窗可没有什么能难住你了。挑一枚彩球，去把广场的圣诞树打扮得更漂亮吧。”',
+          sub: 'You found them all — the shopkeeper is impressed.', seal: '✦',
+          actions: [{ label: '谢谢老板', primary: true, onClick: () => this.ui.hideModal() }],
+        });
+        return;
+      }
+      this.giftHinted.add(def.id);
+      this.syncGiftUI();
+      this.ui.showModal({
+        kicker: 'A CLUE FROM THE SHOP', title: '礼品店老板的悄悄话',
+        text: `“${def.clue}”`,
+        sub: `线索指向「${def.name}」· 一道金色光柱会为你亮起 14 秒`, seal: '✧',
+        actions: [
+          { label: '记下了，这就去找', primary: true, onClick: () => { this.ui.hideModal(); audio.sfx('hint'); this.ui.toast('金色光柱已经亮起——跟着它走', { icon: '✦' }); } },
+          { label: '再逛逛', onClick: () => this.ui.hideModal() },
+        ],
+      });
+      return;
+    }
+    if (id === 'workshop') {
+      audio.sfx('chime');
+      this.ui.showModal({
+        kicker: "SANTA'S WORKSHOP", title: '圣诞老人工作室',
+        text: '炉火噼啪，木槌轻响。精灵们正在为明晚的雪橇做最后的检查。据说摇响门边那串雪橇铃，会为一整年带来好运气。',
+        sub: 'Where every wish is wrapped by hand.', seal: '★',
+        actions: [
+          {
+            label: '摇响雪橇铃', primary: true,
+            onClick: () => {
+              this.ui.hideModal();
+              audio.sfx('sleigh');
+              this.ui.toast('叮叮当——清脆的铃声回荡在整个雪夜', { icon: '✦', duration: 4200 });
+              const w = this.world.workshop;
+              const p = new THREE.Vector3(0, w.wallTop + w.roofH + 1.2, 1.2).applyMatrix4(w.group.matrixWorld);
+              this.particles.burst(p, { count: 70, colors: [0xffd27a, 0xffe9b8, 0xffb04a, 0xbfe0ff], speed: 5.2, spread: 1.0, life: 1.6, gravity: -2.4, size: 0.32, upBias: 1.6 });
+              this.after(0.5, () => {
+                const p2 = new THREE.Vector3(7.4, 6.2, 1.5).applyMatrix4(w.group.matrixWorld);
+                this.particles.burst(p2, { count: 40, colors: [0xffd27a, 0x9fd8ff], speed: 3.6, spread: 0.8, life: 1.4, gravity: -2.0, size: 0.26, upBias: 1.6 });
+              });
+              this.world.sky.setAurora(Math.max(this.world.sky.auroraTarget, 0.62));
+            },
+          },
+          { label: '轻轻离开', onClick: () => this.ui.hideModal() },
+        ],
+      });
+    }
+  }
+
+  // ============================================================
+  // Tree
+  // ============================================================
+  _toggleTree() {
+    const tree = this.world.tree;
+    const audio = this.audio;
+    if (!tree.isLit) {
+      tree.setLit(true);
+      audio.sfx('ignite');
+      this.ui.toast('圣诞树被点亮了——灯火自树根一路蔓延到星辰', { icon: '✦', duration: 4200 });
+      this.ui.pulseChip(this.ui.elChipWeather);
+      this.world.sky.setAurora(Math.max(this.world.sky.auroraTarget, 0.5));
+      // travelling sparkle wave up the tree
+      const pal = PALETTES[tree.paletteKey].colors;
+      for (let k = 0; k < 26; k++) {
+        this.after(k * 0.115, () => {
+          const u = k / 25;
+          const y = 2.4 + u * 13.6;
+          const a = u * 9.0 + Math.random() * 1.2;
+          const r = treeRadiusAt(Math.min(y, 15.7)) + 0.35;
+          this.particles.burst(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r), {
+            count: 9, colors: [pal[k % pal.length], 0xfff0cc, 0xffffff], speed: 1.5, spread: 0.4, life: 0.9, gravity: 0.5, size: 0.17, upBias: 1.0,
+          });
+        });
+      }
+      this.after(3.3, () => {
+        this.particles.burst(new THREE.Vector3(0, 17.0, 0), { count: 70, colors: [0xffe1a1, 0xfff3d6, 0xffc45e], speed: 4.5, spread: 0.4, life: 1.7, gravity: -0.8, size: 0.3, upBias: 1.8 });
+        this.audio.sfx('chime');
+      });
+    } else {
+      tree.setLit(false);
+      audio.sfx('ui');
+      this.ui.toast('圣诞树暂时熄灭了，星光沉入了树梢', { icon: '✦' });
+      if (this.world.sky.auroraTarget < 0.5) this.world.sky.setAurora(0.25);
+    }
+    this.ui.refreshTree({ lit: tree.isLit });
+  }
+
+  // ============================================================
+  // Gifts celebration
+  // ============================================================
+  celebrate() {
+    this.audio.sfx('complete');
+    this.world.sky.setAurora(1.0);
+    const palettes = [
+      [0xffd27a, 0xffe9b8, 0xffb04a], [0x9fd8ff, 0xd8f2ff, 0x6fb8ff], [0xff8a9a, 0xffc2c8, 0xffd27a],
+      [0x8cf5c0, 0xd4ffe6, 0x9fd8ff], [0xc58bff, 0xffb3e6, 0xfff3d6],
+    ];
+    for (let k = 0; k < 16; k++) {
+      this.after(0.35 + k * 0.42, () => {
+        const a = Math.random() * TAU, r = 10 + Math.random() * 24;
+        const origin = new THREE.Vector3(Math.cos(a) * r, 17 + Math.random() * 12, Math.sin(a) * r);
+        this.particles.burst(origin, { count: 86, colors: palettes[k % palettes.length], speed: 8.5, spread: 1.0, life: 2.0, gravity: -1.8, size: 0.5, upBias: 0.15, cone: 0.55 });
+        this.particles.burst(origin, { count: 26, colors: [0xfff3d6], speed: 2.5, spread: 1.2, life: 2.4, gravity: -0.6, size: 0.22, upBias: 0.1 });
+        if (k % 2 === 0) this.audio.sfx('sleigh');
+        else this.audio.sfx('hint');
+      });
+    }
+    this.ui.toast('六份礼物已全部寻获——极光与烟花为你绽放', { icon: '✦', duration: 5600 });
+  }
+
+  // ============================================================
+  // Cabin transitions
+  // ============================================================
+  async enterCabin() {
+    if (this.world.inCabin) return;
+    this.ui.closePanel();
+    this.ui.setPrompt(null);
+    await this.ui.fadeThrough(() => {
+      this.world.enterCabin();
+      this.weather.group.visible = false;
+      this.interaction.enterInterior();
+      this.ui.setInCabin(true);
+      this.scene.fog = this.interiorFog;
+      this.scene.background.copy(this.interiorBg);
+      this.sm.setExposure(1.02);
+    });
+    this.audio.sfx('toggleFire', { on: true });
+    this.audio.sfx('chime');
+    this.ui.toast(this.touchMode ? '欢迎回到壁炉小屋 · 轻点圣诞袜与炉火，或点上方「离开小屋」' : '欢迎回到壁炉小屋 · 点击圣诞袜与炉火，或按 Esc 离开', { icon: '✦', duration: 4200 });
+  }
+
+  async exitCabin() {
+    if (!this.world.inCabin) return;
+    this.ui.setPrompt(null);
+    await this.ui.fadeThrough(() => {
+      this.world.exitCabin();
+      this.weather.group.visible = true;
+      this.interaction.exitInterior();
+      this.ui.setInCabin(false);
+      this.scene.fog = this.outdoorFog;
+      this.scene.background.copy(this.outdoorBg);
+      this.sm.setExposure(1.05);
+    });
+    this.audio.sfx('chime');
+    this.ui.toast('推开木门，雪夜的凉意扑面而来', { icon: '❄' });
+  }
+
+  // ============================================================
+  // UI handlers
+  // ============================================================
+  _uiHandlers() {
+    return {
+      onEnter: () => this._onEnter(),
+      onExitCabin: () => this.exitCabin(),
+      onTreeIgnite: () => this._toggleTree(),
+      onTreeColor: (p) => {
+        this.world.tree.setPalette(p);
+        this.audio.sfx('ui');
+        this.ui.toast(`彩灯换成了「${PALETTES[p].label}」`, { icon: '✦', duration: 2400 });
+      },
+      onTreeMode: (m) => {
+        this.world.tree.setMode(m);
+        this.audio.sfx('ui');
+        this.ui.toast(`灯光模式 · ${LIGHT_MODES[m]}`, { icon: '✦', duration: 2400 });
+      },
+      onWeatherPreset: (p) => {
+        this.weather.setPreset(p);
+        this.syncWeatherUI(true);
+        this.audio.sfx(p === 'blizzard' ? 'hint' : 'ui');
+        const msg = { light: '雪势渐小，夜色清澈了几分', snow: '中雪纷飞，正是散步的好时候', blizzard: '暴雪将至——风声呼啸，能见度骤降' };
+        this.ui.toast(msg[p], { icon: '❄' });
+      },
+      onDensity: (v) => { this.weather.setDensity(v); this.weather.preset = 'custom'; this.syncWeatherUI(false); },
+      onWindAngle: (v) => { this.weather.setWindAngle(v); this.weather.preset = 'custom'; this.syncWeatherUI(false); },
+      onWindStrength: (v) => { this.weather.setWindStrength(v); this.weather.preset = 'custom'; this.syncWeatherUI(false); },
+      onTrackSelect: (i) => {
+        this.audio.selectTrack(i);
+        this.syncMusicUI();
+        this.audio.sfx('ui');
+      },
+      onPlayPause: () => { this.audio.toggle(); this.syncMusicUI(); this.audio.sfx('ui'); },
+      onPrev: () => { this.audio.prev(); this.syncMusicUI(); this.audio.sfx('ui'); },
+      onNext: () => { this.audio.next(); this.syncMusicUI(); this.audio.sfx('ui'); },
+      onMusicVol: (v) => { this.audio.setMusicVolume(v); this.prefs.musicVol = v; this._savePrefs(); },
+      onSfxVol: (v) => { this.audio.setSfxVolume(v); this.prefs.sfxVol = v; this._savePrefs(); },
+      onToggleMusic: (on) => { this.settings.musicOn = on; this.audio.setMusicOn(on); this.syncMusicUI(); },
+      onToggleSfx: (on) => { this.settings.sfxOn = on; this.audio.setSfxOn(on); this.syncMusicUI(); },
+      onToggleAmbience: (on) => { this.settings.ambienceOn = on; this.audio.setAmbienceOn(on); this.syncMusicUI(); },
+      onQuality: (q) => {
+        this.applyQuality(q, true);
+        this.audio.sfx('ui');
+        this.ui.toast(`画质已切换为「${QUALITY_PRESETS[q].name}」`, { icon: '✦', duration: 2600 });
+      },
+      onToggleBloom: (on) => { this.settings.bloom = on; this.sm.setBloomEnabled(on); this.prefs.bloom = on; this._savePrefs(); },
+      onToggleShadows: (on) => {
+        this.settings.shadows = on; this.prefs.shadows = on; this._savePrefs();
+        this.light.moon.castShadow = on && this.sm.quality.shadows;
+      },
+      onResetView: () => {
+        if (this.world.inCabin) { this.ui.toast('先离开小屋，再回到广场吧', { icon: '✦' }); return; }
+        this.interaction.resetView();
+        this.audio.sfx('ui');
+        this.ui.toast('回到圣诞广场', { icon: '✦', duration: 2000 });
+      },
+      onPanelOpen: (tab) => {
+        if (tab === 'gifts') this.syncGiftUI();
+        if (tab === 'weather') this.syncWeatherUI(true);
+        if (tab === 'music') this.syncMusicUI();
+        if (tab === 'settings') this.ui.refreshSettings({ quality: this.qualityKey, bloom: this.settings.bloom, shadows: this.settings.shadows, hint: QUALITY_PRESETS[this.qualityKey].hint });
+        if (tab === 'tree') this.ui.refreshTree({ lit: this.world.tree.isLit, palette: this.world.tree.paletteKey, mode: this.world.tree.mode, ornCount: this.world.tree.ornamentCount, orbColors: this._ornColorList(this.world.tree.ornamentCount) });
+      },
+      onPanelClose: () => { this.audio.sfx('ui'); },
+      onModalClose: () => {
+        // keep modal actions explicit; Escape also lands here
+      },
+      onUiSound: (name) => { if (this.audio) this.audio.sfx(name); },
+    };
+  }
+
+  _onEnter() {
+    if (this.entered) return;
+    this.entered = true;
+    // audio needs the gesture
+    try {
+      this.audio.init();
+      this.audio.setMusicVolume(this.prefs.musicVol ?? 0.7);
+      this.audio.setSfxVolume(this.prefs.sfxVol ?? 0.8);
+      this.audio.playing = true;
+      this.audio._loopStart = this.audio.ctx.currentTime + 0.35;
+      this.audio._idx = 0;
+      this.audio.onStateChange = () => this.syncMusicUI();
+    } catch (e) { console.warn('Audio init failed', e); }
+    this.ui.hideIntro();
+    this.interaction.startOrbit();
+    this.syncMusicUI();
+    this.audio.sfx('chime');
+    this.after(1.6, () => this.ui.toast('欢迎来到圣诞梦境 · 点击广场的巨松、木屋，或雪地里的微光', { icon: '✦', duration: 5200 }));
+    this.after(7.5, () => { if (!this.world.tree.isLit && this.entered) this.ui.toast('广场中央的巨松仍在等待第一束光——去点亮它吧', { icon: '✦', duration: 4600 }); });
+    this.after(16, () => this.ui.fadeHintbar());
+  }
+
+  // ============================================================
+  // Sync helpers
+  // ============================================================
+  syncWeatherUI(force = false) {
+    const w = this.weather;
+    const tgt = w.target;
+    const presetName = w.preset;
+    const presetValid = WEATHER_PRESETS[presetName] ? presetName : null;
+    const fog = w.fogDensityTarget;
+    const vis = fog > 0.0165 ? '很低' : fog > 0.0125 ? '朦胧' : '清澈';
+    const feel = w.blizzardness > 0.45 ? '暴风雪' : tgt.windStrength > 0.55 ? '寒风呼啸' : tgt.density > 0.62 ? '大雪纷飞' : tgt.density < 0.34 ? '细雪轻落' : '温柔雪夜';
+    this.ui.refreshWeather({
+      density: tgt.density, windAngle: tgt.windAngle, windStrength: tgt.windStrength,
+      preset: presetValid, flakes: w.visibleCount, vis, feel,
+    });
+    const chip = presetValid ? WEATHER_PRESETS[presetValid].label : (tgt.density > 0.8 ? '大雪' : tgt.density > 0.4 ? '中雪' : '小雪');
+    const chipFull = `${chip} · ${compassName(tgt.windAngle)}`;
+    if (chipFull !== this._lastWeatherChip) {
+      this._lastWeatherChip = chipFull;
+      this.ui.setWeatherChip(chipFull);
+    }
+  }
+
+  syncGiftUI() {
+    const gifts = this.world.gifts;
+    const total = gifts.gifts.length;
+    const found = gifts.foundCount();
+    this.ui.refreshGifts(this._giftListData(), found, total);
+    this.ui.setGiftChip(found, total);
+  }
+
+  syncMusicUI() {
+    const a = this.audio;
+    const np = a.nowPlaying;
+    this.ui.refreshMusic({
+      title: np.title, sub: np.sub, playing: a.playing,
+      tracks: a.tracks, index: np.index,
+      musicOn: a.musicOn, sfxOn: a.sfxOn, ambienceOn: a.ambienceOn,
+      musicVol: a.musicVol, sfxVol: a.sfxVol,
+    });
+  }
+
+  // ============================================================
+  // Quality
+  // ============================================================
+  applyQuality(key, save = false) {
+    this.qualityKey = key;
+    const q = this.sm.applyQuality(key);
+    this.light.applyQuality(q);
+    this.light.moon.castShadow = this.settings.shadows && q.shadows;
+    this.weather.setQualityFactor(q.snowFactor, Math.min(window.devicePixelRatio || 1, q.dpr));
+    this.weather.uniforms.uPix.value = Math.min(window.devicePixelRatio || 1, q.dpr);
+    this.particles.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dpr));
+    this.world.cabinInterior.fireUniforms.uPix.value = Math.min(window.devicePixelRatio || 1, q.dpr);
+    this.sm.setBloomEnabled(this.settings.bloom);
+    this.sm.gradePass.uniforms.uGrain.value = q.grain;
+    if (this.world.decorations.smokeUniforms) this.world.decorations.smokeUniforms.uPix.value = dprFor(q);
+    this.ui.refreshSettings({ quality: key, bloom: this.settings.bloom, shadows: this.settings.shadows, hint: q.hint });
+    if (save) { this.prefs.quality = key; this._savePrefs(); }
+  }
+
+  // ============================================================
+  // Main loop
+  // ============================================================
+  _loop(now) {
+    requestAnimationFrame(this._loop);
+    const dt = Math.min(0.05, Math.max(0.0001, (now - this._last) / 1000));
+    this._last = now;
+    this.t += dt;
+
+    this._runTimeline();
+    this.interaction.update(dt);
+
+    const focus = this.interaction.target;
+    this.weather.update(dt, this.t, focus);
+    if (!this.world.inCabin) {
+      this.outdoorFog.density = damp(this.outdoorFog.density, this.weather.fogDensityTarget, 1.6, dt);
+      this.sm.setExposure(1.05 - this.weather.blizzardness * 0.06);
+    }
+    this.world.update(dt, this.t);
+    this.particles.update(dt);
+
+    if (this.audio.ready) {
+      this.audio.setWeather(this.weather.cur.windStrength, this.weather.blizzardness);
+      this.audio.setFire(this.world.inCabin ? this.world.cabinInterior.firePower : 0);
+    }
+
+    // periodic UI readouts (weather stats when panel open)
+    this._uiTimer -= dt;
+    if (this._uiTimer <= 0) {
+      this._uiTimer = 0.3;
+      if (this.ui.activePanel === 'weather') this.syncWeatherUI(false);
+    }
+
+    this.sm.render(dt, this.t);
+  }
+}
+
+function dprFor(q) { return Math.min(window.devicePixelRatio || 1, q.dpr); }
+
+// ------------------------------------------------------------
+const app = new ChristmasDreamland();
+window.__dreamland = app;
+app.boot().catch((err) => {
+  console.error(err);
+  try { app.ui && app.ui.showFatal('启动时遇到问题：' + (err && err.message ? err.message : err)); } catch (e) { /* noop */ }
+});

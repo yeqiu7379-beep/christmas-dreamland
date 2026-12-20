@@ -1,0 +1,480 @@
+// ============================================================
+// UIController — glass/gold HUD, side control panel, toasts,
+// interaction prompt, modals and the intro screen.
+// ============================================================
+import { compassName } from '../systems/WeatherSystem.js';
+
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const PANEL_META = {
+  tree: { kicker: 'THE HERO TREE', title: '圣诞巨松' },
+  weather: { kicker: 'WINTER SKY', title: '风雪天气' },
+  gifts: { kicker: 'HIDDEN GIFTS', title: '神秘礼物' },
+  music: { kicker: 'SOUNDTRACK', title: '梦境乐章' },
+  settings: { kicker: 'PREFERENCES', title: '设置' },
+};
+
+const HINT_OUTDOOR = {
+  desktop: '<span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 漫游</span><i></i><span><kbd>Shift</kbd> 疾行</span><i></i><span>拖拽 旋转视角</span><i></i><span>滚轮 远近</span><i></i><span>点击 与场景互动</span>',
+  touch: '<span>左下摇杆 漫游</span><i></i><span>拖动 旋转视角</span><i></i><span>双指 缩放</span><i></i><span>轻点 与场景互动</span>',
+};
+const INTRO_FOOT = {
+  desktop: '建议佩戴耳机 · 鼠标拖拽旋转视角 · WASD 漫游小镇',
+  touch: '建议佩戴耳机 · 拖动屏幕旋转视角 · 左下摇杆漫游小镇',
+};
+
+export class UIController {
+  constructor(handlers) {
+    this.h = handlers;
+    this.activePanel = null;
+    this.modalOpen = false;
+    this.introDone = false;
+    this._toastSeq = 0;
+
+    // ---------- intro ----------
+    this.elIntro = $('intro');
+    this.elLoader = $('loader');
+    this.elLoaderBar = $('loaderBar');
+    this.elLoaderPct = $('loaderPct');
+    this.elLoaderText = $('loaderText');
+    this.elEnter = $('enterBtn');
+    this.elHud = $('hud');
+    this.elFade = $('fade');
+    this.elFatal = $('fatal');
+
+    this.elEnter.addEventListener('click', () => {
+      if (this.elEnter.disabled || this.introDone) return;
+      this.introDone = true;
+      this.h.onEnter && this.h.onEnter();
+    });
+
+    // ---------- hud elements ----------
+    this.elPrompt = $('prompt');
+    this.elPromptText = $('promptText');
+    this.elToastWrap = $('toastWrap');
+    this.elChipWeatherText = $('chipWeatherText');
+    this.elChipGifts = $('chipGifts');
+    this.elChipGiftsText = $('chipGiftsText');
+    this.elChipWeather = $('chipWeather');
+    this.elHintbar = $('hintbar');
+    this.elIntroFoot = document.querySelector('.intro-foot');
+    this.isTouch = false;
+    this._inCabin = false;
+    this.elExitBar = $('exitBar');
+    this.btnExitCabin = $('btnExitCabin');
+    this.btnExitCabin.addEventListener('click', () => this.h.onExitCabin && this.h.onExitCabin());
+
+    // ---------- dock & panel ----------
+    this.elDock = $('dock');
+    this.elPanel = $('panel');
+    this.elPanelTitle = $('panelTitle');
+    this.elPanelKicker = $('panelKicker');
+    this.elPanelClose = $('panelClose');
+    this.bodies = Array.from(document.querySelectorAll('.panel-body'));
+
+    this.elDock.querySelectorAll('.dock-btn').forEach((btn) => {
+      btn.addEventListener('click', () => this.togglePanel(btn.dataset.panel));
+    });
+    this.elPanelClose.addEventListener('click', () => this.closePanel());
+
+    // ---------- tree panel ----------
+    this.elTreeStatus = $('treeStatus');
+    this.elTreeLitBadge = $('treeLitBadge');
+    this.btnIgnite = $('btnIgnite');
+    this.btnIgnite.addEventListener('click', () => this.h.onTreeIgnite && this.h.onTreeIgnite());
+    this.elTreeColors = $('treeColors');
+    this.elTreeColors.querySelectorAll('.swatch').forEach((sw) => {
+      sw.addEventListener('click', () => {
+        this.elTreeColors.querySelectorAll('.swatch').forEach((s) => s.classList.remove('is-active'));
+        sw.classList.add('is-active');
+        this.h.onTreeColor && this.h.onTreeColor(sw.dataset.palette);
+      });
+    });
+    this.elTreeModes = $('treeModes');
+    this.elTreeModes.querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.elTreeModes.querySelectorAll('button').forEach((x) => x.classList.remove('is-active'));
+        b.classList.add('is-active');
+        this.h.onTreeMode && this.h.onTreeMode(b.dataset.mode);
+      });
+    });
+    this.elOrnCount = $('ornCount');
+    this.elOrnDots = $('ornDots');
+    for (let i = 0; i < 30; i++) this.elOrnDots.appendChild(document.createElement('i'));
+
+    // ---------- weather panel ----------
+    this.elPresets = $('weatherPresets');
+    this.elPresets.querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => this.h.onWeatherPreset && this.h.onWeatherPreset(b.dataset.preset));
+    });
+    this.elDensity = $('densityRange');
+    this.elDensityVal = $('densityVal');
+    this.elWindDir = $('windDirRange');
+    this.elWindDirVal = $('windDirVal');
+    this.elCompassArrow = $('compassArrow');
+    this.elWindStr = $('windStrRange');
+    this.elWindStrVal = $('windStrVal');
+    this.elStatFlakes = $('statFlakes');
+    this.elStatVis = $('statVis');
+    this.elStatFeel = $('statFeel');
+    const onRange = (el) => {
+      el.addEventListener('input', () => {
+        this._paintRange(el);
+        if (el === this.elDensity) this.h.onDensity && this.h.onDensity(el.value / 100);
+        if (el === this.elWindDir) this.h.onWindAngle && this.h.onWindAngle(+el.value);
+        if (el === this.elWindStr) this.h.onWindStrength && this.h.onWindStrength(el.value / 100);
+      });
+    };
+    [this.elDensity, this.elWindDir, this.elWindStr].forEach(onRange);
+
+    // ---------- gifts panel ----------
+    this.elGiftFound = $('giftFound');
+    this.elGiftBadge = $('giftBadge');
+    this.elGiftProgressBar = $('giftProgressBar');
+    this.elGiftList = $('giftList');
+
+    // ---------- music panel ----------
+    this.elTrackNow = $('trackNow');
+    this.elTrackNowSub = $('trackNowSub');
+    this.elTrackList = $('trackList');
+    this.btnPrev = $('btnPrev');
+    this.btnNext = $('btnNext');
+    this.btnPlay = $('btnPlay');
+    this.elPlayIcon = $('playIcon');
+    this.elEq = $('eq');
+    this.btnPrev.addEventListener('click', () => this.h.onPrev && this.h.onPrev());
+    this.btnNext.addEventListener('click', () => this.h.onNext && this.h.onNext());
+    this.btnPlay.addEventListener('click', () => this.h.onPlayPause && this.h.onPlayPause());
+    this.elMusicVol = $('musicVol');
+    this.elMusicVolVal = $('musicVolVal');
+    this.elSfxVol = $('sfxVol');
+    this.elSfxVolVal = $('sfxVolVal');
+    this.elMusicVol.addEventListener('input', () => {
+      this._paintRange(this.elMusicVol); this.elMusicVolVal.textContent = this.elMusicVol.value + '%';
+      this.h.onMusicVol && this.h.onMusicVol(this.elMusicVol.value / 100);
+    });
+    this.elSfxVol.addEventListener('input', () => {
+      this._paintRange(this.elSfxVol); this.elSfxVolVal.textContent = this.elSfxVol.value + '%';
+      this.h.onSfxVol && this.h.onSfxVol(this.elSfxVol.value / 100);
+    });
+    this.elToggleMusic = $('toggleMusic');
+    this.elToggleSfx = $('toggleSfx');
+    this.elToggleAmbience = $('toggleAmbience');
+    this.elToggleMusic.addEventListener('click', () => this._toggle(this.elToggleMusic, this.h.onToggleMusic));
+    this.elToggleSfx.addEventListener('click', () => this._toggle(this.elToggleSfx, this.h.onToggleSfx));
+    this.elToggleAmbience.addEventListener('click', () => this._toggle(this.elToggleAmbience, this.h.onToggleAmbience));
+
+    // ---------- settings panel ----------
+    this.elQualitySeg = $('qualitySeg');
+    this.elQualityHint = $('qualityHint');
+    this.elQualitySeg.querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        this.elQualitySeg.querySelectorAll('button').forEach((x) => x.classList.remove('is-active'));
+        b.classList.add('is-active');
+        this.h.onQuality && this.h.onQuality(b.dataset.quality);
+      });
+    });
+    this.elToggleBloom = $('toggleBloom');
+    this.elToggleShadows = $('toggleShadows');
+    this.elToggleBloom.addEventListener('click', () => this._toggle(this.elToggleBloom, this.h.onToggleBloom));
+    this.elToggleShadows.addEventListener('click', () => this._toggle(this.elToggleShadows, this.h.onToggleShadows));
+    this.btnResetView = $('btnResetView');
+    this.btnResetView.addEventListener('click', () => this.h.onResetView && this.h.onResetView());
+
+    // ---------- modal ----------
+    this.elModal = $('modal');
+    this.elModalSeal = $('modalSeal');
+    this.elModalKicker = $('modalKicker');
+    this.elModalTitle = $('modalTitle');
+    this.elModalText = $('modalText');
+    this.elModalSub = $('modalSub');
+    this.elModalActions = $('modalActions');
+    this.elModal.addEventListener('click', (e) => { if (e.target === this.elModal) this.h.onModalClose && this.h.onModalClose(); });
+
+    // initialize range fills
+    [this.elDensity, this.elWindDir, this.elWindStr, this.elMusicVol, this.elSfxVol].forEach((el) => this._paintRange(el));
+  }
+
+  _paintRange(el) {
+    const min = +el.min, max = +el.max, v = +el.value;
+    el.style.setProperty('--p', `${((v - min) / (max - min)) * 100}%`);
+  }
+  _toggle(el, cb) {
+    const next = el.getAttribute('aria-pressed') !== 'true';
+    el.setAttribute('aria-pressed', String(next));
+    cb && cb(next);
+  }
+  setToggle(el, on) { el.setAttribute('aria-pressed', String(!!on)); }
+
+  // ============================================================
+  // Intro / loading
+  // ============================================================
+  setProgress(pct, text) {
+    this.elLoaderBar.style.width = `${pct}%`;
+    this.elLoaderPct.textContent = `${Math.round(pct)}%`;
+    if (text) this.elLoaderText.textContent = text;
+  }
+  finishLoading() {
+    this.setProgress(100, '雪夜已就绪');
+    this.elLoader.classList.add('is-done');
+    this.elEnter.disabled = false;
+  }
+  hideIntro() {
+    this.elIntro.classList.add('is-out');
+    this.elHud.classList.remove('is-hidden');
+    setTimeout(() => { this.elIntro.style.display = 'none'; }, 1500);
+  }
+  showFatal(msg) {
+    this.elFatal.textContent = msg;
+    this.elFatal.classList.remove('is-hidden');
+  }
+
+  // ============================================================
+  // HUD basics
+  // ============================================================
+  toast(text, { icon = '✦', duration = 3600 } = {}) {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.innerHTML = `<span class="t-mark">${icon}</span><span>${text}</span>`;
+    this.elToastWrap.appendChild(el);
+    while (this.elToastWrap.children.length > 3) this.elToastWrap.removeChild(this.elToastWrap.firstChild);
+    setTimeout(() => {
+      el.classList.add('is-out');
+      setTimeout(() => el.remove(), 520);
+    }, duration);
+  }
+
+  setPrompt(info, x, y) {
+    if (!info) {
+      this.elPrompt.classList.add('is-hidden');
+      return;
+    }
+    this.elPromptText.textContent = info.label || '互动';
+    const px = Math.min(window.innerWidth - 140, Math.max(140, x));
+    const py = Math.max(70, y);
+    this.elPrompt.style.left = `${px}px`;
+    this.elPrompt.style.top = `${py}px`;
+    this.elPrompt.classList.remove('is-hidden');
+  }
+
+  setWeatherChip(text) { this.elChipWeatherText.textContent = text; }
+  pulseChip(el) {
+    el.classList.remove('pulse');
+    void el.offsetWidth;
+    el.classList.add('pulse');
+  }
+  setGiftChip(found, total) {
+    this.elChipGiftsText.textContent = `${found} / ${total}`;
+    this.pulseChip(this.elChipGifts);
+  }
+  fadeHintbar() { this.elHintbar.classList.add('is-faded'); }
+  /** Switch hint texts & body class for touch devices */
+  setTouchMode(on) {
+    this.isTouch = !!on;
+    document.body.classList.toggle('is-touch', this.isTouch);
+    if (this.elIntroFoot) this.elIntroFoot.textContent = this.isTouch ? INTRO_FOOT.touch : INTRO_FOOT.desktop;
+    if (!this._inCabin) this.elHintbar.innerHTML = this.isTouch ? HINT_OUTDOOR.touch : HINT_OUTDOOR.desktop;
+  }
+  setInCabin(on) {
+    this._inCabin = !!on;
+    document.body.classList.toggle('in-cabin', this._inCabin);
+    this.elExitBar.classList.toggle('is-hidden', !on);
+    if (on) {
+      this.elHintbar.textContent = this.isTouch
+        ? '壁炉小屋 · 左下摇杆在屋内行走 · 轻点圣诞袜、壁炉或木门'
+        : '壁炉小屋 · WASD 在屋内行走 · 点击圣诞袜、壁炉或木门';
+      this.elHintbar.classList.remove('is-faded');
+    } else {
+      this.elHintbar.innerHTML = this.isTouch ? HINT_OUTDOOR.touch : HINT_OUTDOOR.desktop;
+      this.elHintbar.classList.add('is-faded');
+    }
+  }
+
+  // ============================================================
+  // Panel
+  // ============================================================
+  togglePanel(tab) {
+    if (this.activePanel === tab) this.closePanel();
+    else this.openPanel(tab);
+  }
+  openPanel(tab) {
+    if (!PANEL_META[tab]) return;
+    this.activePanel = tab;
+    this.elPanelKicker.textContent = PANEL_META[tab].kicker;
+    this.elPanelTitle.textContent = PANEL_META[tab].title;
+    this.bodies.forEach((b) => b.classList.toggle('is-active', b.dataset.body === tab));
+    this.elPanel.classList.remove('is-hidden');
+    this.elPanel.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('panel-open');
+    this.elDock.querySelectorAll('.dock-btn').forEach((b) => b.classList.toggle('is-active', b.dataset.panel === tab));
+    this.h.onPanelOpen && this.h.onPanelOpen(tab);
+    this.h.onUiSound && this.h.onUiSound('panel');
+  }
+  closePanel() {
+    if (!this.activePanel) return;
+    this.activePanel = null;
+    this.elPanel.classList.add('is-hidden');
+    this.elPanel.setAttribute('aria-hidden', 'true');
+    document.body.classList.remove('panel-open');
+    this.elDock.querySelectorAll('.dock-btn').forEach((b) => b.classList.remove('is-active'));
+    this.h.onPanelClose && this.h.onPanelClose();
+  }
+
+  // ---------- refresh helpers ----------
+  refreshTree({ lit, palette, mode, ornCount, maxOrn, orbColors }) {
+    if (typeof lit === 'boolean') {
+      this.elTreeStatus.textContent = lit ? '灯火通明 · 星光闪耀' : '尚未点亮 · 静候星火';
+      this.elTreeLitBadge.textContent = lit ? '已点亮' : '未点亮';
+      this.elTreeLitBadge.classList.toggle('is-on', lit);
+      this.btnIgnite.querySelector('.btn-gold-inner').textContent = lit ? '熄灭圣诞树' : '点亮圣诞树';
+    }
+    if (palette) {
+      this.elTreeColors.querySelectorAll('.swatch').forEach((s) => s.classList.toggle('is-active', s.dataset.palette === palette));
+    }
+    if (mode) {
+      this.elTreeModes.querySelectorAll('button').forEach((b) => b.classList.toggle('is-active', b.dataset.mode === mode));
+    }
+    if (typeof ornCount === 'number') {
+      this.elOrnCount.textContent = String(ornCount);
+      const dots = this.elOrnDots.children;
+      for (let i = 0; i < dots.length; i++) {
+        dots[i].classList.toggle('is-on', i < ornCount);
+        if (orbColors && orbColors[i]) dots[i].style.setProperty('--c', orbColors[i]);
+      }
+    }
+  }
+
+  refreshWeather({ density, windAngle, windStrength, preset, flakes, vis, feel }) {
+    if (typeof density === 'number') {
+      this.elDensity.value = Math.round(density * 100);
+      this._paintRange(this.elDensity);
+      this.elDensityVal.textContent = `${Math.round(density * 100)}%`;
+    }
+    if (typeof windAngle === 'number') {
+      this.elWindDir.value = Math.round(windAngle);
+      this._paintRange(this.elWindDir);
+      this.elWindDirVal.textContent = `${compassName(windAngle)} · ${Math.round(windAngle)}°`;
+      this.elCompassArrow.style.transform = `rotate(${windAngle}deg)`;
+    }
+    if (typeof windStrength === 'number') {
+      this.elWindStr.value = Math.round(windStrength * 100);
+      this._paintRange(this.elWindStr);
+      this.elWindStrVal.textContent = windStrength < 0.18 ? '微风' : windStrength < 0.45 ? '轻柔' : windStrength < 0.7 ? '呼啸' : '狂风';
+    }
+    if (preset) {
+      this.elPresets.querySelectorAll('button').forEach((b) => b.classList.toggle('is-active', b.dataset.preset === preset));
+    }
+    if (flakes !== undefined) this.elStatFlakes.textContent = `${flakes}`;
+    if (vis !== undefined) this.elStatVis.textContent = vis;
+    if (feel !== undefined) this.elStatFeel.textContent = feel;
+  }
+
+  refreshGifts(gifts, found, total) {
+    this.elGiftFound.textContent = String(found);
+    this.elGiftProgressBar.style.width = `${(found / total) * 100}%`;
+    this.elGiftBadge.textContent = found >= total ? '全部寻获' : found > 0 ? `已寻获 ${found}` : '藏于雪夜';
+    this.elGiftBadge.classList.toggle('is-on', found >= total);
+    this.elGiftList.innerHTML = '';
+    gifts.forEach((g) => {
+      const li = document.createElement('li');
+      li.className = 'gift-item' + (g.found ? ' is-found' : '');
+      li.innerHTML = `
+        <span class="g-mark">${g.found ? '✦' : '?'}</span>
+        <span class="g-text">
+          <span class="g-name">${g.found ? g.name : '未寻获的礼物'}</span>
+          <span class="g-hint">${g.found ? g.blessingTitle : g.hinted ? g.clue : '在镇上四处走走，留意雪地里的微光…'}</span>
+        </span>
+        <span class="g-state">${g.found ? '已开启' : g.hinted ? '有线索' : '未发现'}</span>`;
+      this.elGiftList.appendChild(li);
+    });
+  }
+
+  refreshMusic({ title, sub, playing, tracks, index, musicOn, sfxOn, ambienceOn, musicVol, sfxVol }) {
+    this.elTrackNow.textContent = title;
+    this.elTrackNowSub.textContent = sub;
+    this.elEq.classList.toggle('is-playing', !!(playing && musicOn));
+    // play/pause icon
+    if (playing && musicOn) {
+      this.elPlayIcon.innerHTML = '<path d="M7 4.5h3.6v15H7zM13.4 4.5H17v15h-3.6z"/>';
+    } else {
+      this.elPlayIcon.innerHTML = '<path d="M7 4.5l12 7.5-12 7.5z"/>';
+    }
+    if (tracks) {
+      this.elTrackList.innerHTML = '';
+      tracks.forEach((t, i) => {
+        const b = document.createElement('button');
+        b.className = 'track-item' + (i === index ? ' is-active' : '');
+        b.innerHTML = `<span class="t-idx">0${i + 1}</span><span class="t-name">${t.title}</span><span class="t-desc">${i === index && playing && musicOn ? '播放中' : '播放'}</span>`;
+        b.addEventListener('click', () => this.h.onTrackSelect && this.h.onTrackSelect(i));
+        this.elTrackList.appendChild(b);
+      });
+    }
+    if (typeof musicOn === 'boolean') this.setToggle(this.elToggleMusic, musicOn);
+    if (typeof sfxOn === 'boolean') this.setToggle(this.elToggleSfx, sfxOn);
+    if (typeof ambienceOn === 'boolean') this.setToggle(this.elToggleAmbience, ambienceOn);
+    if (typeof musicVol === 'number') {
+      this.elMusicVol.value = Math.round(musicVol * 100);
+      this._paintRange(this.elMusicVol);
+      this.elMusicVolVal.textContent = `${Math.round(musicVol * 100)}%`;
+    }
+    if (typeof sfxVol === 'number') {
+      this.elSfxVol.value = Math.round(sfxVol * 100);
+      this._paintRange(this.elSfxVol);
+      this.elSfxVolVal.textContent = `${Math.round(sfxVol * 100)}%`;
+    }
+  }
+
+  refreshSettings({ quality, bloom, shadows, hint }) {
+    if (quality) {
+      this.elQualitySeg.querySelectorAll('button').forEach((b) => b.classList.toggle('is-active', b.dataset.quality === quality));
+    }
+    if (bloom !== undefined) this.setToggle(this.elToggleBloom, bloom);
+    if (shadows !== undefined) this.setToggle(this.elToggleShadows, shadows);
+    if (hint) this.elQualityHint.textContent = hint;
+  }
+
+  // ============================================================
+  // Modal
+  // ============================================================
+  showModal({ kicker = '', title = '', text = '', sub = '', seal = '✦', actions = [] }) {
+    this.modalOpen = true;
+    this.elModalSeal.textContent = seal;
+    this.elModalKicker.textContent = kicker;
+    this.elModalTitle.textContent = title;
+    this.elModalText.textContent = text;
+    this.elModalSub.textContent = sub;
+    this.elModalSub.style.display = sub ? '' : 'none';
+    this.elModalActions.innerHTML = '';
+    actions.forEach((a) => {
+      const btn = document.createElement('button');
+      if (a.primary) {
+        btn.className = 'btn-gold';
+        btn.innerHTML = `<span class="btn-gold-inner">${a.label}</span>`;
+      } else {
+        btn.className = 'btn-ghost';
+        btn.textContent = a.label;
+      }
+      btn.addEventListener('click', () => { a.onClick && a.onClick(); });
+      this.elModalActions.appendChild(btn);
+    });
+    this.elModal.classList.remove('is-hidden');
+  }
+  hideModal() {
+    if (!this.modalOpen) return;
+    this.modalOpen = false;
+    this.elModal.classList.add('is-hidden');
+    this.h.onModalClose && this.h.onModalClose();
+  }
+
+  // ============================================================
+  // Scene transition fade
+  // ============================================================
+  async fadeThrough(action) {
+    this.elFade.classList.add('is-on');
+    await sleep(580);
+    await action();
+    await sleep(160);
+    this.elFade.classList.remove('is-on');
+  }
+}
