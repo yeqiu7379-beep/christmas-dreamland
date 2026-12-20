@@ -369,7 +369,7 @@ export class Decorations {
     this.farSnow = new THREE.InstancedMesh(farPack.snow, farSnowMat, FAR_N);
     this.farSnow.castShadow = false;
     this.farSnow.receiveShadow = false;
-    const cA = new THREE.Color(0x1e4632), cB = new THREE.Color(0x0f2a25);
+    const cA = new THREE.Color(0x183b29), cB = new THREE.Color(0x0b2320);
     let fi = 0, guard = 0;
     while (fi < FAR_N && guard++ < 4000) {
       const a = rnd() * TAU, r = 52 + Math.pow(rnd(), 0.8) * 58;

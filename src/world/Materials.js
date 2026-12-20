@@ -110,7 +110,7 @@ export function createMaterials(tex, pbr) {
       roughnessMap: pbr.fir.arm, roughness: 0.96, metalness: 0.0,
       aoMap: pbr.fir.arm, aoMapIntensity: 0.35,
       // faint self-coloured fill (fake translucency) so shaded needles stay deep green under the cool moonlight
-      emissive: 0xffffff, emissiveMap: pbr.fir.map, emissiveIntensity: 0.30,
+      emissive: 0xffffff, emissiveMap: pbr.fir.map, emissiveIntensity: 0.24,
       alphaTest: 0.42, side: THREE.DoubleSide, envMapIntensity: 0.2,
     }),
     // matching depth material so the alpha-cut twigs cast proper lacy shadows
@@ -122,7 +122,7 @@ export function createMaterials(tex, pbr) {
       // faint neutral fill so snow on the boughs stays moonlit white instead of sinking into violet shadow
       emissive: 0x35322e, emissiveIntensity: 0.5,
     }),
-    firCore: std({ map: tex.pineNeedle, color: 0x122a20, roughness: 1.0, bumpMap: tex.pineNeedle, bumpScale: 0.2 }),
+    firCore: std({ map: tex.pineNeedle, color: 0x0c1f17, roughness: 1.0, bumpMap: tex.pineNeedle, bumpScale: 0.2 }),
     // distant forest: vertex colours × instance colour (deep teal fir tones) + pale snow shoulders
     firFar: std({ color: 0xffffff, roughness: 1.0, vertexColors: true }),
     firFarSnow: std({ color: 0xc9d9f0, roughness: 0.95, vertexColors: true }),
