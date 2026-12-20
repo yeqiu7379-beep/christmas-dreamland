@@ -71,7 +71,7 @@ export class WeatherSystem {
         uniform float uDensity; uniform vec2 uWind; uniform float uFall;
         uniform float uSize; uniform float uPix; uniform float uFlutter;
         attribute vec3 aSeed;
-        varying float vAlpha; varying float vTint;
+        varying float vAlpha; varying float vTint; varying float vBokeh;
         void main() {
           vec3 p = position * uBox;
           float vis = step(aSeed.x, uDensity);
@@ -85,19 +85,25 @@ export class WeatherSystem {
           vec4 mv = modelViewMatrix * vec4(world, 1.0);
           gl_Position = projectionMatrix * mv;
           float dist = max(1.0, -mv.z);
-          gl_PointSize = clamp(uSize * (0.55 + aSeed.y * 0.75) * vis * uPix * (58.0 / dist), 0.0, 46.0 * uPix);
-          vAlpha = vis * smoothstep(0.6, 3.0, dist) * (1.0 - smoothstep(38.0, 62.0, dist)) * (0.62 + 0.38 * aSeed.z);
+          gl_PointSize = clamp(uSize * (0.55 + aSeed.y * 0.75) * vis * uPix * (58.0 / dist), 0.0, 62.0 * uPix);
+          // flakes drifting right in front of the lens turn into soft bokeh discs
+          vBokeh = 1.0 - smoothstep(1.4, 7.5, dist);
+          vAlpha = vis * smoothstep(0.5, 2.6, dist) * (1.0 - smoothstep(38.0, 62.0, dist)) * (0.62 + 0.38 * aSeed.z);
         }`,
       fragmentShader: /* glsl */`
         precision highp float;
-        varying float vAlpha; varying float vTint;
+        varying float vAlpha; varying float vTint; varying float vBokeh;
         void main() {
           vec2 q = gl_PointCoord - 0.5;
-          float d = length(q);
-          float a = smoothstep(0.5, 0.05, d);
-          a = a * a * (3.0 - 2.0 * a);
+          float d = length(q) * 2.0;
+          float soft = smoothstep(1.0, 0.05, d);
+          soft = soft * soft * (3.0 - 2.0 * soft);
+          // bokeh: brighter rim + translucent centre for close flakes
+          float rim = smoothstep(1.0, 0.78, d) * smoothstep(0.4, 0.78, d);
+          float a = mix(soft, soft * 0.42 + rim * 0.5, vBokeh * 0.85);
           if (a * vAlpha < 0.012) discard;
           vec3 col = mix(vec3(0.80, 0.87, 1.0), vec3(1.0, 0.97, 0.93), vTint);
+          col = mix(col, vec3(1.0, 0.93, 0.82), vBokeh * 0.25);
           gl_FragColor = vec4(col, a * vAlpha * 0.92);
         }`,
     });

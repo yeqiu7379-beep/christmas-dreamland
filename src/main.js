@@ -465,7 +465,7 @@ class ChristmasDreamland {
                 const p2 = new THREE.Vector3(7.4, 6.2, 1.5).applyMatrix4(w.group.matrixWorld);
                 this.particles.burst(p2, { count: 40, colors: [0xffd27a, 0x9fd8ff], speed: 3.6, spread: 0.8, life: 1.4, gravity: -2.0, size: 0.26, upBias: 1.6 });
               });
-              this.world.sky.setAurora(Math.max(this.world.sky.auroraTarget, 0.62));
+              this.world.sky.setAurora(Math.max(this.world.sky.auroraTarget, 0.72));
             },
           },
           { label: '轻轻离开', onClick: () => this.ui.hideModal() },
@@ -485,8 +485,7 @@ class ChristmasDreamland {
       audio.sfx('ignite');
       this.ui.toast('圣诞树被点亮了——灯火自树根一路蔓延到星辰', { icon: '✦', duration: 4200 });
       this.ui.pulseChip(this.ui.elChipWeather);
-      this.world.sky.setAurora(Math.max(this.world.sky.auroraTarget, 0.5));
-      // travelling sparkle wave up the tree
+      this.world.sky.setAurora(Math.max(this.world.sky.auroraTarget, 0.68));
       const pal = PALETTES[tree.paletteKey].colors;
       for (let k = 0; k < 26; k++) {
         this.after(k * 0.115, () => {
@@ -507,7 +506,7 @@ class ChristmasDreamland {
       tree.setLit(false);
       audio.sfx('ui');
       this.ui.toast('圣诞树暂时熄灭了，星光沉入了树梢', { icon: '✦' });
-      if (this.world.sky.auroraTarget < 0.5) this.world.sky.setAurora(0.25);
+      if (this.world.sky.auroraTarget < 0.6) this.world.sky.setAurora(0.42);
     }
     this.ui.refreshTree({ lit: tree.isLit });
   }

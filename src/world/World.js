@@ -11,6 +11,7 @@ import { Decorations } from './Decorations.js';
 import { buildHouse, buildWorkshop, buildGiftShop, buildCabin, HOUSE_VARIANTS } from './BuildingFactory.js';
 import { GiftSystem } from '../entities/GiftSystem.js';
 import { CabinInterior } from '../entities/FireplaceCabin.js';
+import { VolumetricLights } from '../systems/VolumetricLights.js';
 
 export class World {
   constructor(scene, { tex, M, light, interaction, particles }) {
@@ -86,6 +87,9 @@ export class World {
     this.colliders.push(...this.decorations.colliders);
     interaction.setColliders(this.colliders);
 
+    // ---------- volumetric light cones (lantern shafts + hero tree halo) ----------
+    this.volumetrics = new VolumetricLights(scene);
+
     // ---------- hidden gifts ----------
     this.gifts = new GiftSystem(scene, M, tex, particles);
     this.gifts.gifts.forEach((g) => {
@@ -112,6 +116,7 @@ export class World {
   applyQuality(key) {
     if (this.decorations.applyQuality) this.decorations.applyQuality(key);
     if (this.tree.applyQuality) this.tree.applyQuality(key);
+    if (this.volumetrics) this.volumetrics.applyQuality(key);
   }
 
   enterCabin() {
@@ -119,6 +124,7 @@ export class World {
     this.cabinInterior.setVisible(true);
     this.sky.mesh.visible = false;
     this.decorations.group.visible = false;
+    this.volumetrics.group.visible = false;
     this.light.setInterior(true);
   }
 
@@ -127,6 +133,7 @@ export class World {
     this.cabinInterior.setVisible(false);
     this.sky.mesh.visible = true;
     this.decorations.group.visible = true;
+    this.volumetrics.group.visible = true;
     this.light.setInterior(false);
   }
 
@@ -141,6 +148,7 @@ export class World {
       this._poolCol.set(this.tree.palette.glow);
       this.decorations.setTreePool(this._poolCol, this.tree.litAnim);
     }
+    this.volumetrics.update(dt, t, { treeLit: this.tree.litAnim, treeColor: this._poolCol || null });
     this.decorations.update(dt, t);
     this.gifts.update(dt, t);
     this.cabinInterior.update(dt, t);

@@ -59,6 +59,8 @@ const fragmentShader = /* glsl */`
     float az = max(dot(normalize(vec3(dir.x, 0.0, dir.z) + 1e-5), moonH), 0.0);
     // silvery glow hugging the horizon beneath the moon
     col += vec3(0.06, 0.09, 0.17) * pow(1.0 - h, 7.0) * (0.3 + 0.7 * pow(az, 3.0)) * 1.5;
+    // faint warm town haze along the horizon (balances the cool sky)
+    col += vec3(0.085, 0.052, 0.03) * pow(1.0 - h, 10.0) * 0.6;
 
     // ---- stars: layer 1 (medium, crisp) ----
     float starFade = smoothstep(0.02, 0.18, h) * (1.0 - 0.75 * smoothstep(0.9, 0.995, md));
@@ -85,7 +87,7 @@ const fragmentShader = /* glsl */`
     col += mix(vec3(0.8, 0.88, 1.0), vec3(1.0, 0.86, 0.72), hash13(id2 + 6.6)) * star2 * tw2 * starFade * 1.35;
 
     // ---- moon ----
-    float glow = pow(max(md, 0.0), 320.0) * 0.9 + pow(max(md, 0.0), 32.0) * 0.22 + pow(max(md, 0.0), 6.0) * 0.06;
+    float glow = pow(max(md, 0.0), 420.0) * 1.1 + pow(max(md, 0.0), 38.0) * 0.3 + pow(max(md, 0.0), 8.0) * 0.085;
     vec3 up = vec3(0.0, 1.0, 0.0);
     vec3 tx = normalize(cross(up, uMoonDir));
     vec3 ty = cross(uMoonDir, tx);
@@ -111,19 +113,22 @@ const fragmentShader = /* glsl */`
       col += vec3(0.2, 0.26, 0.4) * dens * cloudBand * pow(max(md, 0.0), 14.0) * 0.5;
     }
 
-    // ---- aurora curtains ----
-    if (dir.y > 0.02) {
-      vec2 auv = dir.xz / (dir.y + 0.42);
-      float n = fbm(vec2(auv.x * 1.35 + uTime * 0.035, auv.y * 0.9 - uTime * 0.015));
-      float n2 = fbm(vec2(auv.x * 3.1 - uTime * 0.05, auv.y * 1.7 + 4.0));
-      float mask = smoothstep(0.34, 0.78, n + n2 * 0.28);
-      float vert = smoothstep(0.05, 0.24, dir.y) * smoothstep(0.82, 0.32, dir.y);
-      float rays = pow(0.5 + 0.5 * sin(auv.x * 16.0 + n2 * 9.0 + uTime * 0.4 + auv.y * 5.0), 2.4);
-      float fine = 0.75 + 0.25 * sin(auv.x * 43.0 + n * 17.0 + uTime * 0.9);
-      vec3 acol = mix(vec3(0.12, 0.85, 0.62), vec3(0.42, 0.36, 0.95), smoothstep(0.25, 0.75, n2));
-      acol = mix(acol, vec3(0.25, 0.75, 0.95), 0.25);
-      float k = 0.10 + 0.55 * uAurora;
-      col += acol * mask * vert * rays * fine * k;
+    // ---- aurora curtains (layered, with a bright lower hem) ----
+    if (dir.y > 0.012) {
+      vec2 auv = dir.xz / (dir.y + 0.38);
+      float warp = fbm(auv * 0.5 + vec2(uTime * 0.018, 3.1));
+      float n = fbm(vec2(auv.x * 1.05 + warp * 0.85 + uTime * 0.03, auv.y * 0.55 - uTime * 0.012));
+      float n2 = fbm(vec2(auv.x * 2.9 - uTime * 0.045, auv.y * 1.5 + warp + 4.0));
+      float curtain = smoothstep(0.38, 0.7, n + n2 * 0.24);
+      float pat = 0.4 + 0.6 * smoothstep(0.28, 0.66, fbm(auv * 0.33 + 9.0));
+      float vert = smoothstep(0.03, 0.17, dir.y) * smoothstep(0.8, 0.28, dir.y);
+      float rays = pow(0.5 + 0.5 * sin(auv.x * 23.0 + n2 * 10.0 + uTime * 0.5 + auv.y * 6.0), 2.0);
+      float fine = 0.72 + 0.28 * sin(auv.x * 57.0 + n * 19.0 + uTime * 1.1);
+      float hem = exp(-pow((dir.y - (0.115 + 0.06 * n2)) * 8.5, 2.0));
+      vec3 acol = mix(vec3(0.09, 0.86, 0.64), vec3(0.26, 0.6, 1.0), smoothstep(0.3, 0.75, n2));
+      acol = mix(acol, vec3(0.52, 0.38, 0.96), smoothstep(0.6, 0.9, n) * 0.5);
+      float k = (0.1 + 0.58 * uAurora) * pat;
+      col += acol * (curtain * vert * (0.45 + 0.8 * rays * fine) + hem * curtain * 0.6) * k;
     }
 
     // ---- shooting star (one every ~8 s, sometimes) ----
@@ -160,10 +165,10 @@ export class SkyDome {
   constructor(scene, moonDir) {
     this.uniforms = {
       uTime: { value: 0 },
-      uAurora: { value: 0.25 },
+      uAurora: { value: 0.42 },
       uMoonDir: { value: moonDir.clone() },
-      uZenith: { value: new THREE.Color(0.011, 0.022, 0.072) },
-      uHorizon: { value: new THREE.Color(0.068, 0.12, 0.27) },
+      uZenith: { value: new THREE.Color(0.008, 0.018, 0.062) },
+      uHorizon: { value: new THREE.Color(0.05, 0.105, 0.27) },
     };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
@@ -178,7 +183,7 @@ export class SkyDome {
     this.mesh.renderOrder = -10;
     this.mesh.name = 'SkyDome';
     scene.add(this.mesh);
-    this.auroraTarget = 0.25;
+    this.auroraTarget = 0.42;
   }
 
   setAurora(v) { this.auroraTarget = v; }

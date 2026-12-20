@@ -16,15 +16,15 @@ export class LightManager {
     this.treeColor = new THREE.Color(0xffbe6e);
     this.quality = null;
 
-    // --- sky bounce ---
-    this.ambient = new THREE.AmbientLight(0x2b3d74, 0.85);
+    // --- sky bounce (kept low so moonlight shadows stay deep & cinematic) ---
+    this.ambient = new THREE.AmbientLight(0x27396f, 0.52);
     scene.add(this.ambient);
 
-    this.hemi = new THREE.HemisphereLight(0x6c8be0, 0x131a30, 0.8);
+    this.hemi = new THREE.HemisphereLight(0x5b84ea, 0x0c1326, 0.58);
     scene.add(this.hemi);
 
-    // --- moon ---
-    const moon = new THREE.DirectionalLight(0xb9ccff, 2.5);
+    // --- moon (cool key light) ---
+    const moon = new THREE.DirectionalLight(0xb2caff, 2.85);
     moon.position.copy(this.moonDir).multiplyScalar(110);
     moon.target.position.set(0, 0, 0);
     moon.castShadow = true;
@@ -34,7 +34,7 @@ export class LightManager {
     sc.near = 20; sc.far = 260;
     moon.shadow.bias = -0.0006;
     moon.shadow.normalBias = 0.07;
-    moon.shadow.radius = 2.2;
+    moon.shadow.radius = 2.4;
     scene.add(moon);
     scene.add(moon.target);
     this.moon = moon;
@@ -44,13 +44,21 @@ export class LightManager {
     this.treeLight.position.set(0, 7.2, 0);
     scene.add(this.treeLight);
 
-    // --- street lamps (subset enabled by quality) ---
+    // --- street lamps (subset enabled by quality). Unused lamp lights are
+    //     re-purposed as warm window spill accents, so the total light count
+    //     stays constant regardless of quality tier. ---
     this.lampLights = LAYOUT.lamps.map((l) => {
       const p = new THREE.PointLight(0xffb45e, 0, 20, 1.9);
       p.position.set(l.x, 4.75, l.z);
       scene.add(p);
       return p;
     });
+    this.accentDefs = [
+      { x: 0.6, y: 3.3, z: -20.4, target: 17, color: 0xffb062 },   // workshop doorway
+      { x: 20.4, y: 3.3, z: -0.8, target: 14, color: 0xffaa58 },   // gift shop windows
+      { x: -20.6, y: 3.0, z: 1.4, target: 11, color: 0xffa458 },   // cabin porch
+    ];
+    this.accentIndex = [];
 
     // --- interior hearth cabin lights (always in scene, intensity gated) ---
     const I = LAYOUT.interior;
@@ -78,8 +86,28 @@ export class LightManager {
     const activeIdx =
       q.lampLights >= 4 ? [0, 2, 4, 6] :
       q.lampLights >= 2 ? [0, 4] : [];
+    const freeIdx = this.lampLights.map((_, i) => i).filter((i) => !activeIdx.includes(i));
+    const accentN = Math.min(q.accentLights ?? 0, freeIdx.length, this.accentDefs.length);
+    this.accentIndex = freeIdx.slice(0, accentN);
     this.lampLights.forEach((l, i) => {
-      l.userData.target = activeIdx.includes(i) ? 21 : 0;
+      if (activeIdx.includes(i)) {
+        const li = LAYOUT.lamps[i];
+        l.position.set(li.x, 4.75, li.z);
+        l.color.setHex(0xffb45e);
+        l.distance = 21;
+        l.userData.target = 21;
+      } else {
+        l.userData.target = 0;
+        l.intensity = 0;
+      }
+    });
+    this.accentIndex.forEach((li, k) => {
+      const a = this.accentDefs[k];
+      const l = this.lampLights[li];
+      l.position.set(a.x, a.y, a.z);
+      l.color.setHex(a.color);
+      l.distance = 20;
+      l.userData.target = a.target;
     });
   }
 
@@ -94,7 +122,7 @@ export class LightManager {
     // animate tree brightness
     this.treeLit += (this.treeLitTarget - this.treeLit) * (1 - Math.exp(-2.2 * dt));
     const flick = 0.9 + 0.1 * Math.sin(t * 7.3) * Math.sin(t * 3.1 + 1.7);
-    this.treeLight.intensity = this.treeLit * 34 * flick;
+    this.treeLight.intensity = this.treeLit * 33 * flick;
     this.treeLight.color.copy(this.treeColor).lerp(new THREE.Color(0xffe6c0), 0.35);
 
     // lamps
@@ -107,9 +135,9 @@ export class LightManager {
 
     // global mood changes inside / outside
     const k = 1 - Math.exp(-3.2 * dt);
-    const mTarget = this.isInterior ? 0.18 : 2.5;
-    const aTarget = this.isInterior ? 0.32 : 0.85;
-    const hTarget = this.isInterior ? 0.2 : 0.8;
+    const mTarget = this.isInterior ? 0.18 : 2.85;
+    const aTarget = this.isInterior ? 0.3 : 0.52;
+    const hTarget = this.isInterior ? 0.2 : 0.58;
     this.moon.intensity += (mTarget - this.moon.intensity) * k;
     this.ambient.intensity += (aTarget - this.ambient.intensity) * k;
     this.hemi.intensity += (hTarget - this.hemi.intensity) * k;
