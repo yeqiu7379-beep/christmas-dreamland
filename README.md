@@ -141,15 +141,17 @@ python -m http.server 5173
 * **飘雪散景**：飘到镜头前的雪花自动变成带亮边的虚化光斑（bokeh）。
 * **电影调色**：暗部青蓝抬升 + 高光琥珀暖化、S 曲线对比、略增饱和、暗角、镜头边缘柔焦（4 次额外采样，低画质关闭）、色散与动态胶片颗粒。
 
-写实材质（阶段 A，全部为运行时 Canvas 程序化生成，不依赖外部贴图）：
-* **木纹**：512px 木板纹理，逐块色差、木纤维、节疤年轮、对接缝与板缝高光；木材同时用作自身凹凸贴图（门廊、圆木墙、栈道、室内地板与墙面）。
-* **灰泥墙**：石灰墙面斑驳、抹刀痕与细裂纹（已调淡避免「刷痕感」），轻微凹凸。
-* **石砌 / 砖**：独立的手砌方石纹理（随机错缝、倒角高光、顶面积雪）与窑烧红砖纹理（灰缝、麻点、霜），替代原先复用的灰泥贴图；壁炉内衬也换成真实砖纹。
-* **屋瓦**：灰度瓦片贴图（错缝瓦、圆角下沿、色差、缺角、叠压阴影、积霜）按材质颜色着色，同时作为凹凸贴图。
-* **松针**：可平铺的针叶 + 霜尖噪点贴图，给巨松与小镇松树增加针叶层次和凹凸。
-* **发光窗格**：每扇窗使用「中心亮、四角暗、两侧似窗帘」的发光渐变贴图，窗光更有室内纵深感。
-* **湿滑广场**：1024px 环形鹅卵石广场重绘（每块石头独立明暗、深色石缝、雪帽），并同步生成粗糙度贴图——湿石面低粗糙度反光、积雪高粗糙度，路灯下能映出暖色高光；同为凹凸贴图。
-* **雪道 / 冰湖**：雪道加入踩实雪痕、雪橇压痕、脚印与雪堤；冰湖加入冰下极光缎带、霜花星芒、深层裂隙与气泡，同样用作凹凸贴图；雪地凹凸改为 512px 无缝 fbm 噪声 + 风纹。
+写实材质 v2（阶段 A2，真实 CC0 照片扫描 PBR 贴图 + 夜景 HDRI）：
+* **贴图来源**：Poly Haven（CC0）12 套 1K 照片扫描材质——雪地 `snow_02`、广场鹅卵石 `cobblestone_floor_04`、深色木板 `dark_wooden_planks`、风化木板 `weathered_brown_planks`、浅色木板 `brown_planks_05`、灰泥 `plastered_wall_02 / beige_wall_001 / white_stucco`、石墙 `stone_wall_02`、石板瓦 `roof_slates_03`、红砖 `red_brick_03`、松树皮 `pine_bark`；ambientCG（CC0）冰湖 `Ice003`；夜景 HDRI `kloppenheim_02_puresky`。全部经 WebP 压缩后内嵌在 `src/assets/pbrData.js`（约 2.3 MB），离线单文件与线上站点都无需额外请求。
+* **每个材质三张贴图**：sRGB 颜色贴图（1024）+ 切线空间法线（768，真实凹凸光照）+ AO/粗糙度打包图（512，`arm` 的 G 通道驱动 `roughnessMap`，R 通道驱动 `aoMap`）。
+* **世界空间盒投影 UV**：`MeshBuilder` 对带 `userData.worldUV = 每档米数` 的材质，在合并几何时按面朝向烘焙三向盒投影 UV——同一块木板/灰泥/屋瓦在任何缩放的门、墙、屋顶上都保持真实的世界尺度，不再被拉伸；招牌字、窗光渐变、地毯、糖果条纹等手绘 UV 材质保持原样。
+* **湿滑广场 + 积雪漫入**：广场换成照片扫描鹅卵石，并使用单独生成的「湿石」粗糙度图（低粗糙度区域映出路灯与树光）；上面叠一层雪地贴图 + 程序化遮罩（αMap 存在 G 通道）：中间露出湿石板与两道金环嵌饰，雪从广场边缘像雪舌一样漫进来，边缘羽化融入雪地，取消了原先生硬的白色圆环路缘。
+* **雪地 / 雪道 / 冰湖**：地形雪地按世界坐标 4.6 m 一档平铺真实雪贴图；雪道改为踩实的雪痕（略深、略亮的冰面反光）；冰湖换成 `Ice003` 真实裂冰 + 霜斑 + 粗糙度贴图 + Clearcoat 反射。
+* **夜景 HDRI 环境光照**：把夜空 HDRI 调成深午夜蓝后经 `PMREMGenerator` 生成 `scene.environment`（室外 0.42 / 小屋内 0.14），给湿石、冰面、金属金饰、玻璃与屋瓦加上冷蓝天空反射；同时把环境光 / 半球光调低以保持月光阴影的深度。
+* **飘雪细化**：雪花粒径缩小约一半、散景光斑减弱，不再出现满屏大白点，材质细节更清晰。
+* 原来的 Canvas 程序化木纹 / 灰泥 / 石 / 瓦 / 广场纹理已退役（`Textures.js` 现在只保留窗光渐变、松针、雪地凹凸、湖岸霜环、地毯、条纹、招牌与星点等手绘辅助贴图）。
+
+（历史记录）阶段 A 初版为纯运行时 Canvas 程序化材质（木纹、灰泥、砖石、瓦片、鹅卵石广场、冰湖等），已被上面的阶段 A2 真实 PBR 贴图方案取代。
 
 优化手段：
 * 静态建筑 / 装饰通过 `MeshBuilder` 按材质合并几何体；彩灯、挂饰、远景松林、雪堆、灯串彩灯均使用 `InstancedMesh`。
@@ -171,16 +173,19 @@ christmas-dreamland/
 ├── vendor/three/              Three.js r187 本地打包（build + 所需 addons）
 └── src/
     ├── main.js                入口：启动进度、主循环、事件编排
+    ├── assets/
+    │   └── pbrData.js        内嵌的 CC0 PBR 贴图数据（WebP data URL，自动生成）
     ├── core/
     │   ├── SceneManager.js    WebGL 渲染器、相机、后期链、画质预设、GPU 判档
-    │   ├── Textures.js        Canvas 程序化纹理（木纹、灰泥、雪、石、冰、招牌字…）
+    │   ├── PbrTextures.js    把 pbrData 解码为 Three 纹理 + 生成 PMREM 环境贴图
+    │   ├── Textures.js       Canvas 手绘辅助贴图（窗光渐变、松针、雪地凹凸、招牌字、地毯…）
     │   └── Utils.js           数学与噪声工具
     ├── world/
     │   ├── World.js           世界装配、室内外切换、碰撞体注册
     │   ├── Layout.js          小镇布局数据（角度、道路、建筑、礼物坐标）
     │   ├── Ground.js          地形、广场、雪路、冰湖与栈道
     │   ├── SkyDome.js         程序化夜空（星空、月亮、极光帘幕）
-    │   ├── Materials.js       共享 PBR 材质表
+    │   ├── Materials.js       共享 PBR 材质表（基于真实贴图的 pbrMat + 手绘 UV 材质）
     │   ├── MeshBuilder.js     按材质合并几何的构建器
     │   ├── BuildingFactory.js 木屋 / 工作室 / 礼品店 / 小屋的建模函数
     │   ├── TreeSystem.js      巨型圣诞树、彩灯、挂饰、点亮波
@@ -211,7 +216,7 @@ node build-single.mjs
 
 会同时刷新：
 
-* `dist/Christmas-Dreamland.html` — 单文件离线版（esbuild 打包全部 JS、内联 CSS、去掉 importmap）
+* `dist/Christmas-Dreamland.html` — 单文件离线版（esbuild 打包全部 JS、内联 CSS、去掉 importmap；因为内嵌了约 2.3 MB 的 CC0 贴图数据，体积约 3.3 MB）
 * `dist/site/` — 静态站点版（`index.html` + `css/` + `src/` + `vendor/` + `preview/og-cover.jpg`）
 
 或者把 `dist/site/` 整个文件夹拖到 Netlify Drop / Cloudflare Pages 等静态托管即可（`index.html` 里的 `og:image` / `og:url` 目前指向 GitHub Pages 地址，换域名时记得同步改一下）。
