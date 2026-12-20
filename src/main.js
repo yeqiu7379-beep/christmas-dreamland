@@ -122,6 +122,7 @@ class ChristmasDreamland {
     this.interiorFog = new THREE.FogExp2(0x150d08, 0.02);
     this.outdoorBg = new THREE.Color(0x070d20);
     this.interiorBg = new THREE.Color(0x0b0706);
+    this._restoreGiftProgress();
 
     // shared wish cards hanging on the hero tree (loaded on enter)
     this.cards = new WishCardSystem(this.scene, { tree: this.world.tree });
@@ -179,8 +180,13 @@ class ChristmasDreamland {
 
     tree.onOrnament = null;
 
-    gifts.onLidPop = () => {};
+    gifts.onLidPop = (gift) => {
+      if (gift && gift.def) this.giftHinted.add(gift.def.id);
+      this._saveGiftProgress();
+      this.syncGiftUI();
+    };
     gifts.onReveal = (gift, blessing) => {
+      this._saveGiftProgress();
       const found = gifts.foundCount();
       const total = gifts.gifts.length;
       this.syncGiftUI();
@@ -255,6 +261,7 @@ class ChristmasDreamland {
         if (this.world.gifts.open(gift)) {
           audio.sfx('gift');
           this.giftHinted.add(gift.def.id);
+          this._saveGiftProgress();
         }
         break;
       }
@@ -369,6 +376,22 @@ class ChristmasDreamland {
   _blessingTitle(id) {
     return BLESSINGS[id] ? BLESSINGS[id].title : '';
   }
+  /** Gift progress is kept in localStorage so gifts stay opened after a reload / next visit */
+  _saveGiftProgress() {
+    const gifts = this.world && this.world.gifts;
+    if (!gifts) return;
+    this.prefs.giftsFound = gifts.gifts.filter((g) => g.found).map((g) => g.def.id);
+    this.prefs.giftsHinted = Array.from(this.giftHinted);
+    this._savePrefs();
+  }
+  _restoreGiftProgress() {
+    const gifts = this.world && this.world.gifts;
+    if (!gifts) return;
+    const found = Array.isArray(this.prefs.giftsFound) ? this.prefs.giftsFound : [];
+    const hinted = Array.isArray(this.prefs.giftsHinted) ? this.prefs.giftsHinted : [];
+    found.forEach((id) => gifts.restoreFound(id));
+    hinted.forEach((id) => this.giftHinted.add(id));
+  }
 
   // ============================================================
   // Building cards
@@ -409,6 +432,7 @@ class ChristmasDreamland {
         return;
       }
       this.giftHinted.add(def.id);
+      this._saveGiftProgress();
       this.syncGiftUI();
       this.ui.showModal({
         kicker: 'A CLUE FROM THE SHOP', title: '礼品店老板的悄悄话',

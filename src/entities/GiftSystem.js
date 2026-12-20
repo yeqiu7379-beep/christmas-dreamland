@@ -122,6 +122,28 @@ export class GiftSystem {
   foundCount() { return this.gifts.filter((g) => g.found).length; }
   firstUnfound() { return this.gifts.find((g) => !g.found) || null; }
 
+  /** Restore a gift that was opened in an earlier visit (no animation, lid already gone) */
+  restoreFound(id) {
+    const gift = this.gifts.find((g) => g.def.id === id);
+    if (!gift || gift.found) return false;
+    gift.found = true;
+    gift.opening = false;
+    gift.revealed = true;
+    gift.lidPopped = true;
+    gift.openT = 1;
+    gift.lid.visible = false;
+    gift.lidVel.set(0, 0, 0);
+    gift.halo.material.opacity = 0.12;
+    gift.innerGlow.material.opacity = 0.65;
+    gift.hintTarget = 0;
+    gift.hint = 0;
+    gift.beam.visible = false;
+    gift.beamMat.opacity = 0;
+    gift.group.position.y = gift.baseY;
+    gift.group.rotation.set(0, gift.restRot, 0);
+    return true;
+  }
+
   /** Begin the unboxing animation */
   open(gift) {
     if (!gift || gift.found || gift.opening) return false;
