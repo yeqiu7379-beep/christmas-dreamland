@@ -93,6 +93,10 @@
             <svg viewBox="0 0 24 24" class="ico"><path d="M12 2.8l4.2 5.6h-2.3l3.4 5.1h-2.6l3.8 5.6H5.5l3.8-5.6H6.7l3.4-5.1H7.8z"/><path d="M12 19.1v2.6"/></svg>
             <span>圣诞树</span>
           </button>
+          <button class="dock-btn" data-panel="cards" title="心愿卡片">
+            <svg viewBox="0 0 24 24" class="ico"><rect x="3" y="6.4" width="18" height="13" rx="2.4"/><path d="M8.2 3.4L12 6.6l3.8-3.2M7 12.4h10M7 15.6h6.4"/></svg>
+            <span>卡片</span>
+          </button>
           <button class="dock-btn" data-panel="weather" title="天气">
             <svg viewBox="0 0 24 24" class="ico"><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4M18.7 5.3L5.3 18.7"/></svg>
             <span>风雪</span>
@@ -170,6 +174,40 @@
               <svg viewBox="0 0 24 24" class="ico ico-lg"><circle cx="12" cy="13" r="6.2"/><path d="M12 4.2v2.6M9.4 3.4h5.2M9 10.5c.8-.9 1.8-1 2.6-.4"/></svg>
             </div>
             <div class="orn-dots" id="ornDots"></div>
+          </div>
+        </section>
+
+        <!-- CARDS -->
+        <section class="panel-body" data-body="cards">
+          <div class="card">
+            <div class="card-row">
+              <div>
+                <p class="label">树上的心愿卡片</p>
+                <p class="value"><span id="cardCount">0</span> 张 · 来自到访的旅人</p>
+              </div>
+              <span class="badge" id="cardSyncBadge">连接中</span>
+            </div>
+            <p class="hint" id="cardSyncHint">写一张小卡片挂到广场的圣诞树上。所有打开这个链接的人都会在树上看到它，你也能看到别人写下的卡片。</p>
+          </div>
+
+          <div class="group">
+            <p class="group-title">写一张小卡片</p>
+            <textarea id="cardText" class="card-input card-textarea" rows="3" maxlength="40" placeholder="写下你的圣诞心愿或祝福…（最多 40 字）"></textarea>
+            <div class="card-form-row">
+              <input id="cardName" class="card-input card-name" type="text" maxlength="12" placeholder="署名（可留空）" autocomplete="off" />
+              <span class="card-counter" id="cardCounter">0 / 40</span>
+            </div>
+            <button id="btnCardSubmit" class="btn-gold btn-block"><span class="btn-gold-inner">挂到圣诞树上</span></button>
+            <p class="hint" id="cardFormHint">留空署名会写为「匿名旅人」。同一台设备每天最多写 20 张。</p>
+          </div>
+
+          <div class="group">
+            <div class="card-row">
+              <p class="group-title">大家写下的卡片</p>
+              <button id="btnCardRefresh" class="text-btn" title="刷新卡片">↻ 刷新</button>
+            </div>
+            <ul class="wish-list" id="wishList"></ul>
+            <p class="hint is-hidden" id="wishEmpty">树上还没有卡片——来写下第一张吧。</p>
           </div>
         </section>
 

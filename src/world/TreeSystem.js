@@ -11,7 +11,7 @@ import { TAU, clamp, smoothstep, mulberry32 } from '../core/Utils.js';
 import { makeStarShape } from './BuildingFactory.js';
 
 const TREE_HEIGHT = 17.4;
-const TIERS = [];
+export const TIERS = [];
 for (let k = 0; k < 7; k++) {
   TIERS.push({ baseY: 2.0 + k * 1.78, h: 3.3, r: 5.35 * (1 - k * 0.115) });
 }

@@ -17,6 +17,7 @@ import { World } from './world/World.js';
 import { LAYOUT } from './world/Layout.js';
 import { PALETTES, LIGHT_MODES, treeRadiusAt } from './world/TreeSystem.js';
 import { BLESSINGS } from './entities/GiftSystem.js';
+import { WishCardSystem } from './entities/WishCardSystem.js';
 import { clamp, damp, TAU } from './core/Utils.js';
 
 const STORE_KEY = 'christmas_dreamland_prefs_v1';
@@ -121,6 +122,17 @@ class ChristmasDreamland {
     this.interiorFog = new THREE.FogExp2(0x150d08, 0.02);
     this.outdoorBg = new THREE.Color(0x070d20);
     this.interiorBg = new THREE.Color(0x0b0706);
+
+    // shared wish cards hanging on the hero tree (loaded on enter)
+    this.cards = new WishCardSystem(this.scene, { tree: this.world.tree });
+    this.cards.onChange = () => this.syncCardsUI();
+    this.cards.onRemoteNew = (list) => {
+      const first = list[0];
+      const msg = list.length === 1
+        ? `圣诞树上多了一张新卡片 ——「${first.t.slice(0, 14)}${first.t.length > 14 ? '…' : ''}」`
+        : `圣诞树上新挂上了 ${list.length} 张卡片`;
+      this.ui.toast(msg, { icon: '✎', duration: 4200 });
+    };
 
     this.ui.setProgress(74, '藏好礼物，生起炉火…');
     await nextFrame();
@@ -259,7 +271,82 @@ class ChristmasDreamland {
         break;
       }
       case 'exit': this.exitCabin(); break;
+      case 'card': this._showCardModal(info.id); break;
     }
+  }
+
+  // ============================================================
+  // Wish cards on the tree
+  // ============================================================
+  _fmtCardDate(ts) {
+    const d = new Date(ts || Date.now());
+    return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  syncCardsUI() {
+    if (!this.cards) return;
+    const myIds = new Set(this.cards.mine.map((c) => c.id));
+    this.ui.refreshCards({ cards: this.cards.cards, status: this.cards.status, pending: this.cards.pending.length, myIds });
+    // little dot on the dock button while the panel is closed? (only when there are cards and panel is closed is noise; skip)
+  }
+
+  _showCardModal(id) {
+    const card = this.cards ? this.cards.getById(id) : null;
+    if (!card) { this.ui.toast('这张卡片好像被风带走了…', { icon: '✎' }); return; }
+    const mine = this.cards.isMine(card.id);
+    this.audio.sfx('chime');
+    this.ui.showModal({
+      kicker: mine ? 'YOUR WISH ON THE TREE' : 'A WISH ON THE TREE · 心愿卡片',
+      seal: '✎',
+      title: '一张挂在树上的心愿卡片',
+      text: `“${card.t}”`,
+      sub: `—— ${card.n || '匿名旅人'} · ${this._fmtCardDate(card.ts)}${mine ? ' · 你写的' : ''}`,
+      actions: [
+        {
+          label: '我也写一张', primary: true,
+          onClick: () => {
+            this.ui.hideModal();
+            this.ui.openPanel('cards');
+            this.ui.focusCardForm();
+          },
+        },
+        { label: '轻轻收好', onClick: () => this.ui.hideModal() },
+      ],
+    });
+  }
+
+  async _onCardSubmit(text, name) {
+    if (!this.cards) return;
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!clean) { this.ui.toast('先写下一点心愿或祝福吧', { icon: '✎' }); return; }
+    this.ui.setCardSubmitting(true);
+    const res = await this.cards.add(clean, name);
+    this.ui.setCardSubmitting(false);
+    if (!res.ok) {
+      if (res.reason === 'fast') this.ui.toast('刚挂上一张，喘口气再写下一张吧', { icon: '✎', duration: 2600 });
+      else if (res.reason === 'limit') this.ui.toast('今天已经写了 20 张卡片啦，明天再来吧', { icon: '✎', duration: 3200 });
+      return;
+    }
+    this.ui.clearCardForm(true);
+    this.audio.sfx('ornament');
+    const wp = this.cards.getWorldPosition(res.card.id);
+    if (wp) {
+      this.particles.burst(wp, {
+        count: 26, colors: [0xffe9b8, 0xffd27a, 0xffffff, 0xf7c9c0], speed: 1.9, spread: 0.3, life: 1.0, gravity: 0.25, size: 0.17, upBias: 0.7,
+      });
+    }
+    this.ui.toast(
+      res.synced ? '卡片已挂上圣诞树——所有来到这里的人都能看见它' : '卡片已挂上圣诞树（网络不可用，联网后会自动同步给大家）',
+      { icon: '✎', duration: res.synced ? 3800 : 5200 }
+    );
+    this.syncCardsUI();
+  }
+
+  async _onCardRefresh() {
+    if (!this.cards) return;
+    const ok = await this.cards.refresh();
+    this.syncCardsUI();
+    this.ui.toast(ok ? `卡片已刷新 · 树上共有 ${this.cards.total} 张` : '暂时连不上共享卡片服务器，稍后再试', { icon: '✎', duration: 2600 });
   }
 
   _ornColorList(n) {
@@ -524,8 +611,12 @@ class ChristmasDreamland {
         if (tab === 'music') this.syncMusicUI();
         if (tab === 'settings') this.ui.refreshSettings({ quality: this.qualityKey, bloom: this.settings.bloom, shadows: this.settings.shadows, hint: QUALITY_PRESETS[this.qualityKey].hint });
         if (tab === 'tree') this.ui.refreshTree({ lit: this.world.tree.isLit, palette: this.world.tree.paletteKey, mode: this.world.tree.mode, ornCount: this.world.tree.ornamentCount, orbColors: this._ornColorList(this.world.tree.ornamentCount) });
+        if (tab === 'cards' && this.cards) { this.syncCardsUI(); this.cards.refresh(); }
       },
       onPanelClose: () => { this.audio.sfx('ui'); },
+      onCardSubmit: (text, name) => this._onCardSubmit(text, name),
+      onCardRefresh: () => this._onCardRefresh(),
+      onCardSelect: (id) => { this.ui.closePanel(); this._showCardModal(id); },
       onModalClose: () => {
         // keep modal actions explicit; Escape also lands here
       },
@@ -550,8 +641,10 @@ class ChristmasDreamland {
     this.interaction.startOrbit();
     this.syncMusicUI();
     this.audio.sfx('chime');
+    this.cards.start();
     this.after(1.6, () => this.ui.toast('欢迎来到圣诞梦境 · 点击广场的巨松、木屋，或雪地里的微光', { icon: '✦', duration: 5200 }));
     this.after(7.5, () => { if (!this.world.tree.isLit && this.entered) this.ui.toast('广场中央的巨松仍在等待第一束光——去点亮它吧', { icon: '✦', duration: 4600 }); });
+    this.after(11, () => { if (this.entered && !this._cardTipShown) { this._cardTipShown = true; this.ui.toast('巨松上可以挂心愿卡片——点底部「卡片」写一张，别人也能看见', { icon: '✎', duration: 5600 }); } });
     this.after(16, () => this.ui.fadeHintbar());
   }
 
@@ -635,6 +728,7 @@ class ChristmasDreamland {
       this.sm.setExposure(1.05 - this.weather.blizzardness * 0.06);
     }
     this.world.update(dt, this.t);
+    if (this.cards) this.cards.update(dt, this.t);
     this.particles.update(dt);
 
     if (this.audio.ready) {

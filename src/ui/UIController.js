@@ -9,6 +9,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const PANEL_META = {
   tree: { kicker: 'THE HERO TREE', title: '圣诞巨松' },
+  cards: { kicker: 'WISH CARDS', title: '心愿卡片' },
   weather: { kicker: 'WINTER SKY', title: '风雪天气' },
   gifts: { kicker: 'HIDDEN GIFTS', title: '神秘礼物' },
   music: { kicker: 'SOUNDTRACK', title: '梦境乐章' },
@@ -23,6 +24,11 @@ const INTRO_FOOT = {
   desktop: '建议佩戴耳机 · 鼠标拖拽旋转视角 · WASD 漫游小镇',
   touch: '建议佩戴耳机 · 拖动屏幕旋转视角 · 左下摇杆漫游小镇',
 };
+function fmtCardDate(ts) {
+  const d = new Date(ts || Date.now());
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
 
 export class UIController {
   constructor(handlers) {
@@ -134,6 +140,33 @@ export class UIController {
     this.elGiftProgressBar = $('giftProgressBar');
     this.elGiftList = $('giftList');
 
+    // ---------- cards panel ----------
+    this.elCardCount = $('cardCount');
+    this.elCardSyncBadge = $('cardSyncBadge');
+    this.elCardSyncHint = $('cardSyncHint');
+    this.elCardText = $('cardText');
+    this.elCardName = $('cardName');
+    this.elCardCounter = $('cardCounter');
+    this.btnCardSubmit = $('btnCardSubmit');
+    this.btnCardRefresh = $('btnCardRefresh');
+    this.elWishList = $('wishList');
+    this.elWishEmpty = $('wishEmpty');
+    this.elCardFormHint = $('cardFormHint');
+    this.cardSubmitting = false;
+    this.elCardText.addEventListener('input', () => {
+      const n = Array.from(this.elCardText.value).length;
+      this.elCardCounter.textContent = `${n} / 40`;
+      this.elCardCounter.classList.toggle('is-near', n >= 36);
+    });
+    this.elCardText.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); this._submitCard(); }
+    });
+    this.elCardName.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); this._submitCard(); }
+    });
+    this.btnCardSubmit.addEventListener('click', () => this._submitCard());
+    this.btnCardRefresh.addEventListener('click', () => this.h.onCardRefresh && this.h.onCardRefresh());
+
     // ---------- music panel ----------
     this.elTrackNow = $('trackNow');
     this.elTrackNowSub = $('trackNowSub');
@@ -206,6 +239,18 @@ export class UIController {
     cb && cb(next);
   }
   setToggle(el, on) { el.setAttribute('aria-pressed', String(!!on)); }
+  _submitCard() {
+    if (this.cardSubmitting) return;
+    const text = this.elCardText.value;
+    const name = this.elCardName.value;
+    if (!text.trim()) {
+      this.elCardText.focus();
+      this.elCardText.classList.add('is-shake');
+      setTimeout(() => this.elCardText.classList.remove('is-shake'), 500);
+      return;
+    }
+    this.h.onCardSubmit && this.h.onCardSubmit(text, name);
+  }
 
   // ============================================================
   // Intro / loading
@@ -388,6 +433,63 @@ export class UIController {
         <span class="g-state">${g.found ? '已开启' : g.hinted ? '有线索' : '未发现'}</span>`;
       this.elGiftList.appendChild(li);
     });
+  }
+
+  // ---------- wish cards ----------
+  setCardSubmitting(on) {
+    this.cardSubmitting = !!on;
+    this.btnCardSubmit.disabled = this.cardSubmitting;
+    this.btnCardSubmit.querySelector('.btn-gold-inner').textContent = this.cardSubmitting ? '正在挂上树…' : '挂到圣诞树上';
+  }
+  clearCardForm(keepName = true) {
+    this.elCardText.value = '';
+    if (!keepName) this.elCardName.value = '';
+    this.elCardCounter.textContent = '0 / 40';
+    this.elCardCounter.classList.remove('is-near');
+  }
+  focusCardForm() {
+    setTimeout(() => { try { this.elCardText.focus(); } catch (e) { /* noop */ } }, 420);
+  }
+  refreshCards({ cards = [], status = 'idle', pending = 0, myIds = null } = {}) {
+    this.elCardCount.textContent = String(cards.length);
+    // sync badge + hint
+    let badge = '连接中', badgeOn = false, hint = '写一张小卡片挂到广场的圣诞树上。所有打开这个链接的人都会在树上看到它，你也能看到别人写下的卡片。';
+    if (status === 'ok' && pending === 0) { badge = '已同步'; badgeOn = true; }
+    else if (status === 'ok' && pending > 0) { badge = `待同步 ${pending}`; }
+    else if (status === 'loading' || status === 'syncing') { badge = '同步中'; }
+    else if (status === 'offline') {
+      badge = pending > 0 ? `待同步 ${pending}` : '离线 · 仅本机';
+      hint = '暂时连不上共享卡片服务器：你现在写的卡片会先保存在这台设备上，联网后会自动同步给大家，别人的卡片也会重新出现。';
+    }
+    this.elCardSyncBadge.textContent = badge;
+    this.elCardSyncBadge.classList.toggle('is-on', badgeOn);
+    this.elCardSyncHint.textContent = hint;
+
+    // list (newest first)
+    this.elWishList.innerHTML = '';
+    const ordered = cards.slice().reverse();
+    ordered.forEach((c) => {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wish-item' + (myIds && myIds.has(c.id) ? ' is-mine' : '');
+      btn.dataset.cardId = c.id;
+      const mark = document.createElement('span');
+      mark.className = 'w-mark'; mark.textContent = '✎';
+      const body = document.createElement('span');
+      body.className = 'w-body';
+      const txt = document.createElement('span');
+      txt.className = 'w-text'; txt.textContent = c.t;
+      const meta = document.createElement('span');
+      meta.className = 'w-meta';
+      meta.textContent = `—— ${c.n || '匿名旅人'} · ${fmtCardDate(c.ts)}${myIds && myIds.has(c.id) ? ' · 我写的' : ''}`;
+      body.appendChild(txt); body.appendChild(meta);
+      btn.appendChild(mark); btn.appendChild(body);
+      btn.addEventListener('click', () => this.h.onCardSelect && this.h.onCardSelect(c.id));
+      li.appendChild(btn);
+      this.elWishList.appendChild(li);
+    });
+    this.elWishEmpty.classList.toggle('is-hidden', cards.length > 0);
   }
 
   refreshMusic({ title, sub, playing, tracks, index, musicOn, sfxOn, ambienceOn, musicVol, sfxVol }) {
