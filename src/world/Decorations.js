@@ -5,50 +5,15 @@
 // sparkling snow glints.
 // ============================================================
 import * as THREE from 'three';
-import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
 import { LAYOUT } from './Layout.js';
 import { MeshBuilder } from './MeshBuilder.js';
 import { placeLocal as place, UNIT_GEO as G } from './BuildingFactory.js';
 import { terrainHeight } from './Ground.js';
+import { makeSmallFir, makeFarFirGeometry } from './FirBuilder.js';
 import { mulberry32, TAU } from '../core/Utils.js';
 
 const D = Math.PI / 180;
 const LAKE = LAYOUT.lake;
-
-function mergeParts(parts) {
-  const geos = parts.map(({ geo, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1] }) => {
-    const g = geo.index ? geo.toNonIndexed() : geo.clone();
-    const m = new THREE.Matrix4().compose(
-      new THREE.Vector3(...pos),
-      new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)),
-      new THREE.Vector3(...scale)
-    );
-    g.applyMatrix4(m);
-    for (const name of Object.keys(g.attributes)) {
-      if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name);
-    }
-    return g;
-  });
-  return BufferGeometryUtils.mergeGeometries(geos, false);
-}
-
-/** Organically jittered unit cone (base radius 1, height 1, centred like ConeGeometry) */
-function jitterCone(seed = 1, seg = 12) {
-  const g = new THREE.ConeGeometry(1, 1, seg, 3, false);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const rad = Math.hypot(x, z);
-    if (rad < 1e-4) continue;
-    const a = Math.atan2(z, x);
-    const v = y + 0.5; // 0 at rim, 1 at tip
-    const k = 1 + 0.13 * Math.sin(a * 3 + seed) + 0.07 * Math.sin(a * 5 + seed * 2.3) + 0.05 * Math.sin(a * 9 + seed * 1.1);
-    const droop = (1 - v) * (1 - v) * 0.14 * (0.5 + 0.5 * Math.sin(a * 4 + seed * 1.7));
-    p.setXYZ(i, x * k, y - droop, z * k);
-  }
-  g.computeVertexNormals();
-  return g;
-}
 
 export class Decorations {
   constructor(scene, M, tex, smokePoints = []) {
@@ -345,7 +310,8 @@ export class Decorations {
     this.group.add(fb.build({ castShadow: true, receiveShadow: true, name: 'Fences' }));
 
     // ============================================================
-    // 5. Near pines (jittered tiers, snow caps & mounds)
+    // 5. Near pines — real fir models baked from the twig atlas (2 variants,
+    //    instanced) standing on snow mounds, with warm gold tips
     // ============================================================
     const nearSpots = [
       [18, 20.5, 1.1], [63, 20.8, 0.95], [79, 21.2, 1.15], [118, 20.6, 1.0], [151, 20.9, 1.2],
@@ -353,42 +319,57 @@ export class Decorations {
       [322, 20.9, 1.1], [346, 21.2, 0.95], [30, 41.5, 1.4], [160, 41.0, 1.5], [300, 41.5, 1.35],
       [12, 41.0, 1.2],
     ];
-    const pineTiers = [1, 2, 3, 4].map((k) => jitterCone(k * 1.7, 11));
-    const pineSnow = [1, 2, 3, 4].map((k) => jitterCone(k * 1.7 + 0.8, 11));
     const pb = new MeshBuilder();
-    nearSpots.forEach(([deg, r, s], k) => {
-      const x = Math.cos(deg * D) * r, z = Math.sin(deg * D) * r;
-      const h = terrainHeight(x, z);
-      const base = { x, y: h, z };
-      // snow mound hugging the roots
-      place(pb, M.snow, G.sphere, base, 0, 0, 0.04, 0, 1.25 * s, 0.22 * s, 1.25 * s);
-      place(pb, M.trunk, G.cyl, base, 0, 0, 0.72 * s, 0, 0.2 * s, 1.45 * s, 0.2 * s);
-      for (let t = 0; t < 4; t++) {
-        const ty = (1.15 + t * 0.92) * s;
-        const tr = (1.62 - t * 0.33) * s;
-        place(pb, t % 2 ? M.pine2 : M.pine1, pineTiers[t], base, k * 0.9 + t * 0.55, 0, ty + 0.9 * s, 0, tr, 1.8 * s, tr);
-        place(pb, M.snowRoof, pineSnow[t], base, k * 0.9 + t * 0.55 + 0.4, 0, ty + 1.32 * s, 0, tr * 0.8, 0.74 * s, tr * 0.8);
+    const firPack = [makeSmallFir(0), makeSmallFir(1)];
+    const firBuckets = [[], []];
+    {
+      const q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
+      const AX_Y = new THREE.Vector3(0, 1, 0);
+      nearSpots.forEach(([deg, r, s], k) => {
+        const x = Math.cos(deg * D) * r, z = Math.sin(deg * D) * r;
+        const h = terrainHeight(x, z);
+        const base = { x, y: h, z };
+        // snow mound hugging the roots
+        place(pb, M.snow, G.sphere, base, 0, 0, 0.04, 0, 1.3 * s, 0.24 * s, 1.3 * s);
+        place(pb, M.trunk, G.cyl, base, 0, 0, 0.72 * s, 0, 0.2 * s, 1.45 * s, 0.2 * s);
+        // a little warm gold tip on top of each near pine
+        place(pb, M.goldGlow, G.sphere, base, 0, 0, 5.62 * s, 0, 0.075 * s, 0.09 * s, 0.075 * s);
+        q.setFromAxisAngle(AX_Y, rnd() * TAU);
+        pos.set(x, h, z);
+        scl.set(s, s * (0.95 + rnd() * 0.14), s);
+        firBuckets[k % 2].push(new THREE.Matrix4().compose(pos, q, scl));
+        this.colliders.push({ x, z, r: 0.8 * s });
+      });
+      for (let v = 0; v < 2; v++) {
+        const list = firBuckets[v];
+        const fm = new THREE.InstancedMesh(firPack[v].foliage, M.firBough, list.length);
+        list.forEach((mat, i) => fm.setMatrixAt(i, mat));
+        fm.instanceMatrix.needsUpdate = true;
+        fm.castShadow = true; fm.receiveShadow = true; fm.frustumCulled = false;
+        fm.customDepthMaterial = M.firDepth;
+        const sm = new THREE.InstancedMesh(firPack[v].snow, M.snowBough, list.length);
+        list.forEach((mat, i) => sm.setMatrixAt(i, mat));
+        sm.instanceMatrix.needsUpdate = true;
+        sm.castShadow = false; sm.receiveShadow = true; sm.frustumCulled = false;
+        this.group.add(fm, sm);
       }
-      // a little gold star on top of each near pine
-      place(pb, M.goldGlow, G.sphere, base, 0, 0, (1.15 + 3 * 0.92 + 0.9 + 0.95) * s, 0, 0.085 * s, 0.085 * s, 0.085 * s);
-      this.colliders.push({ x, z, r: 0.8 * s });
-    });
+    }
     this.group.add(pb.build({ castShadow: true, receiveShadow: true, name: 'NearPines' }));
 
     // ============================================================
-    // 6. Distant pine forest (instanced, single draw call)
+    // 6. Distant fir forest (instanced, two draw calls: needles + snow shoulders)
     // ============================================================
-    const farGeo = mergeParts([
-      { geo: new THREE.ConeGeometry(1.75, 2.9, 7), pos: [0, 2.0, 0] },
-      { geo: new THREE.ConeGeometry(1.3, 2.5, 7), pos: [0, 3.4, 0] },
-      { geo: new THREE.ConeGeometry(0.85, 2.1, 7), pos: [0, 4.7, 0] },
-    ]);
-    const farMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+    const farPack = makeFarFirGeometry();
+    const farMat = M.firFar;
+    const farSnowMat = M.firFarSnow;
     const FAR_N = 260;
-    this.farForest = new THREE.InstancedMesh(farGeo, farMat, FAR_N);
+    this.farForest = new THREE.InstancedMesh(farPack.green, farMat, FAR_N);
     this.farForest.castShadow = false;
     this.farForest.receiveShadow = false;
-    const cA = new THREE.Color(0x16362c), cB = new THREE.Color(0x0c2024);
+    this.farSnow = new THREE.InstancedMesh(farPack.snow, farSnowMat, FAR_N);
+    this.farSnow.castShadow = false;
+    this.farSnow.receiveShadow = false;
+    const cA = new THREE.Color(0x23493f), cB = new THREE.Color(0x122c33);
     let fi = 0, guard = 0;
     while (fi < FAR_N && guard++ < 4000) {
       const a = rnd() * TAU, r = 52 + Math.pow(rnd(), 0.8) * 58;
@@ -396,20 +377,26 @@ export class Decorations {
       const ex = (x - LAKE.x) / (LAKE.rx * 1.25), ez = (z - LAKE.z) / (LAKE.rz * 1.25);
       if (ex * ex + ez * ez < 1.05) continue;
       const y = terrainHeight(x, z) - 0.25;
-      const s = 0.9 + rnd() * 1.3;
+      const sc = 0.9 + rnd() * 1.3;
       dm.position.set(x, y, z);
       dm.rotation.set(0, rnd() * TAU, 0);
-      dm.scale.set(s * (0.85 + rnd() * 0.3), s, s * (0.85 + rnd() * 0.3));
+      dm.scale.set(sc * (0.85 + rnd() * 0.3), sc, sc * (0.85 + rnd() * 0.3));
       dm.updateMatrix();
       this.farForest.setMatrixAt(fi, dm.matrix);
-      this.farForest.setColorAt(fi, cA.clone().lerp(cB, rnd()));
+      this.farSnow.setMatrixAt(fi, dm.matrix);
+      const col = cA.clone().lerp(cB, rnd());
+      this.farForest.setColorAt(fi, col);
+      this.farSnow.setColorAt(fi, new THREE.Color(0.82 + rnd() * 0.18, 0.86 + rnd() * 0.14, 0.92 + rnd() * 0.08));
       fi++;
     }
     this.farForest.count = fi;
+    this.farSnow.count = fi;
     this.farForestMax = fi;
     this.farForest.instanceMatrix.needsUpdate = true;
+    this.farSnow.instanceMatrix.needsUpdate = true;
     if (this.farForest.instanceColor) this.farForest.instanceColor.needsUpdate = true;
-    this.group.add(this.farForest);
+    if (this.farSnow.instanceColor) this.farSnow.instanceColor.needsUpdate = true;
+    this.group.add(this.farForest, this.farSnow);
 
     // ============================================================
     // 7. Distant snowy mountains (jittered ridges + snow caps)
@@ -693,7 +680,9 @@ export class Decorations {
   /** Quality scaling: trim the heaviest extras on low-end devices */
   applyQuality(key) {
     const low = key === 'low';
-    if (this.farForest) this.farForest.count = low ? Math.floor(this.farForestMax * 0.62) : this.farForestMax;
+    const farCount = low ? Math.floor(this.farForestMax * 0.62) : this.farForestMax;
+    if (this.farForest) this.farForest.count = farCount;
+    if (this.farSnow) this.farSnow.count = farCount;
     if (this.glintUniforms) {
       this.glintUniforms.uIntensity.value = low ? 0.55 : 1.0;
       this.glint.geometry.setDrawRange(0, low ? Math.floor(this.glintCount * 0.5) : this.glintCount);

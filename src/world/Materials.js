@@ -90,7 +90,7 @@ export function createMaterials(tex, pbr) {
 
     // --- metal & accents ---
     gold: std({ color: 0xdfae55, roughness: 0.27, metalness: 0.92, emissive: 0x2a1a05, emissiveIntensity: 0.7, envMapIntensity: 1.3 }),
-    goldGlow: std({ color: 0x6b4a18, emissive: 0xffc45e, emissiveIntensity: 1.85, roughness: 0.35, metalness: 0.6 }),
+    goldGlow: std({ color: 0x6b4a18, emissive: 0xffb54a, emissiveIntensity: 2.3, roughness: 0.35, metalness: 0.6 }),
     iron: std({ color: 0x15171e, roughness: 0.42, metalness: 0.85, envMapIntensity: 1.0 }),
     lampGlass: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.45, 1.72, 0.85), toneMapped: false }),
     lampGlassBlue: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 2.0, 2.8), toneMapped: false }),
@@ -103,6 +103,29 @@ export function createMaterials(tex, pbr) {
     pine3: std({ map: tex.pineNeedle, color: 0x1c4234, roughness: 0.93, bumpMap: tex.pineNeedle, bumpScale: 0.16 }),
     pineFar: std({ color: 0xffffff, roughness: 1.0 }),
     trunk: pbrMat('bark', { color: 0x9a8b7d, roughness: 1.0, normalScale: 1.25, ao: 0.75, env: 0.35, tile: 1.15 }),
+    // real fir twig cards (Poly Haven fir_tree_01 atlas, re-graded to moonlit fir green):
+    firBough: std({
+      map: pbr.fir.map, color: 0xeaf5ec,
+      normalMap: pbr.fir.normal, normalScale: new THREE.Vector2(0.7, 0.7),
+      roughnessMap: pbr.fir.arm, roughness: 0.96, metalness: 0.0,
+      aoMap: pbr.fir.arm, aoMapIntensity: 0.35,
+      // faint self-coloured fill (fake translucency) so shaded needles stay deep green under the cool moonlight
+      emissive: 0xffffff, emissiveMap: pbr.fir.map, emissiveIntensity: 0.28,
+      alphaTest: 0.42, side: THREE.DoubleSide, envMapIntensity: 0.2,
+    }),
+    // matching depth material so the alpha-cut twigs cast proper lacy shadows
+    firDepth: new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking, map: pbr.fir.map, alphaTest: 0.42, side: THREE.DoubleSide,
+    }),
+    snowBough: pbrMat('snow', {
+      color: 0xf3f2ef, roughness: 0.88, normalScale: 0.8, ao: 0.5, env: 0.35, tile: 1.6,
+      // faint neutral fill so snow on the boughs stays moonlit white instead of sinking into violet shadow
+      emissive: 0x35322e, emissiveIntensity: 0.5,
+    }),
+    firCore: std({ map: tex.pineNeedle, color: 0x122a20, roughness: 1.0, bumpMap: tex.pineNeedle, bumpScale: 0.2 }),
+    // distant forest: vertex colours × instance colour (deep teal fir tones) + pale snow shoulders
+    firFar: std({ color: 0xffffff, roughness: 1.0, vertexColors: true }),
+    firFarSnow: std({ color: 0xc9d9f0, roughness: 0.95, vertexColors: true }),
 
     // --- fabrics & interiors ---
     redFabric: std({ color: 0x7c2029, roughness: 0.88 }),

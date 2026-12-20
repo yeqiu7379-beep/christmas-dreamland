@@ -13,7 +13,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { TAU, clamp, mulberry32 } from '../core/Utils.js';
-import { TIERS } from '../world/TreeSystem.js';
+import { TIERS, treeRadiusAt } from '../world/TreeSystem.js';
 
 export const CARD_MAX_TEXT = 40;
 export const CARD_MAX_NAME = 12;
@@ -440,7 +440,8 @@ export class WishCardSystem {
     const tier = TIERS[tierIdx];
     const y = tier.baseY + 0.16 + rnd() * 0.2;
     const a = around * (TAU / 4) + tierIdx * 0.95 + (rnd() - 0.5) * 0.42;
-    const r = tier.r + 0.66 + rnd() * 0.1;
+    // hang just outside the drooping bough skirt of this tier, visibly in front of the needles
+    const r = Math.max(tier.r + 0.42, treeRadiusAt(y) + 0.55) + rnd() * 0.12;
     const scale = clamp(0.78 + r * 0.115, 0.86, 1.22);
     return {
       x: Math.cos(a) * r, y, z: Math.sin(a) * r, a,

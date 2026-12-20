@@ -7,14 +7,15 @@
 // ============================================================
 import * as THREE from 'three';
 import { PBR_SETS, PBR_HDRI } from '../assets/pbrData.js';
+import { FIR_ATLAS } from '../assets/treeData.js';
 
-function loadOne(url, { srgb = false, aniso = 8, name = '' } = {}) {
+function loadOne(url, { srgb = false, aniso = 8, name = '', clamp = false } = {}) {
   return new Promise((resolve, reject) => {
     new THREE.TextureLoader().load(
       url,
       (t) => {
         t.name = name;
-        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.wrapS = t.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
         t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         t.anisotropy = aniso;
         t.generateMipmaps = true;
@@ -37,7 +38,7 @@ function loadOne(url, { srgb = false, aniso = 8, name = '' } = {}) {
 export async function loadPbrTextures(maxAnisotropy = 8, onProgress) {
   const aniso = Math.max(1, Math.min(8, maxAnisotropy || 1));
   const slots = Object.keys(PBR_SETS);
-  const total = slots.length * 3 + 2;
+  const total = slots.length * 3 + 2 + 3;
   let done = 0;
   const tick = () => { done++; if (onProgress) onProgress(done / total); };
 
@@ -61,6 +62,15 @@ export async function loadPbrTextures(maxAnisotropy = 8, onProgress) {
   hdri.wrapT = THREE.ClampToEdgeWrapping;
   pbr.hdri = hdri;
   tick();
+  // real fir twig atlas (Poly Haven fir_tree_01, CC0): RGBA cutout colour + normal + arm
+  const fir = {};
+  fir.map = await loadOne(FIR_ATLAS.map, { srgb: true, aniso, name: 'fir_atlas_map', clamp: true });
+  tick();
+  fir.normal = await loadOne(FIR_ATLAS.normal, { srgb: false, aniso, name: 'fir_atlas_nor', clamp: true });
+  tick();
+  fir.arm = await loadOne(FIR_ATLAS.arm, { srgb: false, aniso, name: 'fir_atlas_arm', clamp: true });
+  tick();
+  pbr.fir = fir;
   if (onProgress) onProgress(1);
   return pbr;
 }
