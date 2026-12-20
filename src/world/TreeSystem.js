@@ -9,6 +9,16 @@
 import * as THREE from 'three';
 import { TAU, clamp, smoothstep, mulberry32 } from '../core/Utils.js';
 import { makeStarShape } from './BuildingFactory.js';
+import { MeshBuilder } from './MeshBuilder.js';
+
+const G = {
+  box: new THREE.BoxGeometry(1, 1, 1),
+  cyl: new THREE.CylinderGeometry(1, 1, 1, 14),
+  cylLow: new THREE.CylinderGeometry(1, 1, 1, 8),
+  cone: new THREE.ConeGeometry(1, 1, 10),
+  sphere: new THREE.SphereGeometry(1, 14, 10),
+  torus: new THREE.TorusGeometry(1, 0.24, 8, 18),
+};
 
 const TREE_HEIGHT = 17.4;
 export const TIERS = [];
@@ -45,6 +55,26 @@ const MAX_ORNAMENTS = 30;
 const BULBS_PER_SPIRAL = 105;
 const SPIRALS = 4;
 const BULB_COUNT = BULBS_PER_SPIRAL * SPIRALS;
+
+/** Lush fir tier: soft branch whorls, gently drooping rim, clean silhouette */
+function makeTierGeo(r, h, seed) {
+  const geo = new THREE.ConeGeometry(r, h, 34, 5);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const rad = Math.hypot(x, z);
+    if (rad < 1e-4) continue;
+    const a = Math.atan2(z, x);
+    const v = clamp((y + h / 2) / h, 0, 1); // 0 at rim, 1 at tip
+    const lobes = 1 + 0.045 * Math.sin(a * 5 + seed) + 0.03 * Math.sin(a * 9 + seed * 1.9) + 0.018 * Math.sin(a * 15 + seed * 2.7);
+    const k = lobes * (1 + (1 - v) * 0.04);
+    // branch tips dip a little below the rim (soft, periodic — no ragged tears)
+    const droop = Math.pow(1 - v, 2.4) * (0.11 + 0.06 * Math.sin(a * 6 + seed * 1.3));
+    pos.setXYZ(i, x * k, y - droop * h * 0.42, z * k);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
 
 function jitterCone(geo, amt, seed) {
   const pos = geo.attributes.position;
@@ -89,7 +119,7 @@ export class TreeSystem {
     // ---------- foliage tiers ----------
     for (let k = 0; k < TIERS.length; k++) {
       const t = TIERS[k];
-      const geo = jitterCone(new THREE.ConeGeometry(t.r, t.h, 18, 3), 0.075, k * 2.7 + 1.3);
+      const geo = makeTierGeo(t.r, t.h, k * 2.7 + 1.3);
       const mat = k % 2 === 0 ? M.pine1 : M.pine2;
       const cone = new THREE.Mesh(geo, mat);
       cone.position.y = t.baseY + t.h / 2;
@@ -97,14 +127,71 @@ export class TreeSystem {
       cone.castShadow = true; cone.receiveShadow = true;
       this.group.add(cone);
 
-      // snow dusting on the upper shoulder of each tier
-      const capH = t.h * 0.42;
-      const capGeo = jitterCone(new THREE.ConeGeometry(t.r * 1.035, capH, 18, 2), 0.06, k * 2.7 + 1.3);
+      // snow dusting on the upper shoulder of each tier (thin, lobed cap)
+      const capH = t.h * 0.3;
+      const capGeo = jitterCone(new THREE.ConeGeometry(t.r * 1.012, capH, 34, 2, true), 0.06, k * 2.7 + 1.3);
       const cap = new THREE.Mesh(capGeo, M.snowRoof);
-      cap.position.y = t.baseY + t.h * 0.58 + capH * 0.36;
+      cap.position.y = t.baseY + t.h * 0.68 + capH * 0.3;
       cap.rotation.y = k * 0.7;
       cap.castShadow = false; cap.receiveShadow = true;
       this.group.add(cap);
+    }
+
+    // ---------- snow clumps & icicles clinging to the branches (instanced) ----------
+    this.treeDetailMeshes = [];
+    {
+      const clumpGeo = new THREE.IcosahedronGeometry(1, 1);
+      const clumps = [];
+      for (let k = 0; k < TIERS.length; k++) {
+        const t = TIERS[k];
+        for (let i = 0; i < 9; i++) {
+          const a = rnd() * TAU;
+          const u = 0.25 + rnd() * 0.55;          // height fraction on the tier
+          const y = t.baseY + t.h * u;
+          const rr = t.r * (1 - u) - 0.04;
+          const sc = 0.22 + rnd() * 0.28;
+          clumps.push({ a, x: Math.cos(a) * rr, y, z: Math.sin(a) * rr, sx: sc * (1 + rnd() * 0.35), sy: sc * 0.34, sz: sc, ry: rnd() * TAU });
+        }
+      }
+      const cm = new THREE.InstancedMesh(clumpGeo, M.snowRoof, clumps.length);
+      const dm = new THREE.Object3D();
+      clumps.forEach((c, i) => {
+        dm.position.set(c.x, c.y + 0.05, c.z);
+        dm.rotation.set(0, c.ry, 0);
+        dm.scale.set(c.sx, c.sy, c.sz);
+        dm.updateMatrix();
+        cm.setMatrixAt(i, dm.matrix);
+      });
+      cm.instanceMatrix.needsUpdate = true;
+      cm.receiveShadow = true;
+      this.group.add(cm);
+      this.treeDetailMeshes.push({ mesh: cm, base: clumps.length });
+
+      // icicles under each tier's rim
+      const iceGeo = new THREE.ConeGeometry(1, 1, 5);
+      const ices = [];
+      for (let k = 0; k < TIERS.length; k++) {
+        const t = TIERS[k];
+        const n = 16;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * TAU + k * 0.4 + rnd() * 0.2;
+          const y = t.baseY - 0.06;
+          const rr = t.r * 0.99;
+          const ln = 0.3 + rnd() * 0.55;
+          ices.push({ x: Math.cos(a) * rr, y: y - ln * 0.5, z: Math.sin(a) * rr, ln, w: 0.045 + rnd() * 0.03 });
+        }
+      }
+      const im = new THREE.InstancedMesh(iceGeo, M.snowBright, ices.length);
+      ices.forEach((c, i) => {
+        dm.position.set(c.x, c.y, c.z);
+        dm.rotation.set(Math.PI, 0, 0);
+        dm.scale.set(c.w, c.ln, c.w);
+        dm.updateMatrix();
+        im.setMatrixAt(i, dm.matrix);
+      });
+      im.instanceMatrix.needsUpdate = true;
+      this.group.add(im);
+      this.treeDetailMeshes.push({ mesh: im, base: ices.length });
     }
 
     // ---------- golden spiral garland ----------
@@ -121,6 +208,42 @@ export class TreeSystem {
     const garland = new THREE.Mesh(new THREE.TubeGeometry(garlandCurve, 320, 0.085, 6, false), M.gold);
     garland.castShadow = false;
     this.group.add(garland);
+
+    // golden beads threaded along the garland (instanced emissive spheres)
+    {
+      const BEADS = 190;
+      const beadGeo = new THREE.SphereGeometry(0.085, 8, 6);
+      const beads = new THREE.InstancedMesh(beadGeo, M.goldGlow, BEADS);
+      const dmb = new THREE.Object3D();
+      for (let i = 0; i < BEADS; i++) {
+        const u = (i + 0.5) / BEADS;
+        const p = garlandCurve.getPointAt(u);
+        dmb.position.copy(p);
+        dmb.scale.setScalar(0.8 + rnd() * 0.6);
+        dmb.updateMatrix();
+        beads.setMatrixAt(i, dmb.matrix);
+      }
+      beads.instanceMatrix.needsUpdate = true;
+      beads.frustumCulled = false;
+      this.group.add(beads);
+      // a handful of deep-red berry clusters along the garland
+      const BERRIES = 60;
+      const berryGeo = new THREE.SphereGeometry(0.09, 8, 6);
+      const berryMat = new THREE.MeshStandardMaterial({ color: 0xb3242f, roughness: 0.35, metalness: 0.1, emissive: 0x3a0708, emissiveIntensity: 0.5 });
+      const berries = new THREE.InstancedMesh(berryGeo, berryMat, BERRIES);
+      for (let i = 0; i < BERRIES; i++) {
+        const u = (i + 0.5) / BERRIES;
+        const p = garlandCurve.getPointAt(u);
+        const ang = u * 47.0;
+        dmb.position.set(p.x + Math.cos(ang) * 0.12, p.y - 0.09, p.z + Math.sin(ang) * 0.12);
+        dmb.scale.setScalar(0.85 + rnd() * 0.5);
+        dmb.updateMatrix();
+        berries.setMatrixAt(i, dmb.matrix);
+      }
+      berries.instanceMatrix.needsUpdate = true;
+      berries.frustumCulled = false;
+      this.group.add(berries);
+    }
 
     // ---------- fairy lights (instanced, HDR instance colour) ----------
     this.bulbData = []; // { t, phase, colorIdx, spiral }
@@ -200,11 +323,55 @@ export class TreeSystem {
     this.ornSlots = [];
     this._dummy = new THREE.Object3D();
 
-    // ---------- subtle snow drift at the base ----------
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.8, 0.55, 26), M.snow);
-    base.position.y = 0.12;
-    base.receiveShadow = true;
-    this.group.add(base);
+    // ---------- stone planter ring, snow mounds, lanterns & gifts at the base ----------
+    {
+      const mb = new MeshBuilder();
+      const dm = new THREE.Object3D();
+      // snow mounds built from the planter
+      mb.add(M.snow, G.cyl, [0, 0.2, 0], [0, 0, 0], [5.35, 0.42, 5.35]);
+      mb.add(M.snowBright, G.cyl, [0, 0.46, 0], [0, 0, 0], [4.45, 0.34, 4.45]);
+      mb.add(M.snow, G.sphere, [0, 0.62, 0], [0, 0, 0], [3.7, 0.36, 3.7]);
+      // ring of dressed stone blocks with snow caps
+      const N = 16;
+      for (let i = 0; i < N; i++) {
+        const a = (i / N) * TAU + 0.11;
+        const rr = 5.72;
+        const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+        mb.add(M.stone, G.box, [x, 0.24, z], [0, Math.PI / 2 - a, 0], [1.86, 0.48, 0.46]);
+        mb.add(M.stoneLight, G.box, [x, 0.5, z], [0, Math.PI / 2 - a, 0], [1.94, 0.08, 0.54]);
+        mb.add(M.snowRoof, G.box, [x * 1.005, 0.6, z * 1.005], [0, Math.PI / 2 - a, 0], [1.9, 0.12, 0.5]);
+      }
+      // small lanterns set on the kerb every 36°
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * TAU + 0.3;
+        const rr = 5.72;
+        const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
+        mb.add(M.iron, G.cylLow, [x, 0.86, z], [0, 0, 0], [0.1, 0.5, 0.1]);
+        mb.add(M.lampGlass, G.box, [x, 1.22, z], [0, Math.PI / 4 - a, 0], [0.22, 0.28, 0.22]);
+        mb.add(M.iron, G.cone, [x, 1.42, z], [0, Math.PI / 4 - a, 0], [0.22, 0.16, 0.22]);
+        mb.add(M.snowRoof, G.sphere, [x, 1.5, z], [0, 0, 0], [0.13, 0.06, 0.13]);
+      }
+      // ribbon-wrapped presents nestled into the snow
+      const gifts = [
+        [0.4, 6.35, 1.0, M.toyRed, M.toyGold, 0.3],
+        [-0.75, 6.2, 0.72, M.toyGreen, M.toyRed, -0.5],
+        [1.25, 6.0, 0.6, M.toyBlue, M.toyGold, 0.8],
+        [-1.35, 6.05, 0.52, M.toyCream, M.toyRed, 0.1],
+        [2.2, 6.45, 0.8, M.toyGold, M.toyGreen, -0.3],
+        [3.4, 6.2, 0.66, M.toyRed, M.toyCream, 0.6],
+      ];
+      for (const [ga, gr, s, wrap, rib, rot] of gifts) {
+        const x = Math.cos(ga) * gr, z = Math.sin(ga) * gr;
+        mb.add(wrap, G.box, [x, 0.05 + s / 2, z], [0, rot, 0], [s, s, s]);
+        mb.add(rib, G.box, [x, 0.05 + s / 2, z], [0, rot, 0], [s * 1.03, s * 0.16, s * 1.03]);
+        mb.add(rib, G.box, [x, 0.05 + s / 2, z], [0, rot, 0], [s * 0.16, s * 1.03, s * 1.03]);
+        // bow loops
+        mb.add(rib, G.torus, [x - s * 0.14, 0.07 + s, z], [0, rot, 0.5], [s * 0.22, s * 0.22, s * 0.16]);
+        mb.add(rib, G.torus, [x + s * 0.14, 0.07 + s, z], [0, rot, -0.5], [s * 0.22, s * 0.22, s * 0.16]);
+      }
+      const base = mb.build({ castShadow: true, receiveShadow: true, name: 'TreeBase' });
+      this.group.add(base);
+    }
 
     this._tmpColor = new THREE.Color();
     this.light.setTreeColor(this.palette.glow);
@@ -246,6 +413,14 @@ export class TreeSystem {
     this.ornaments.setColorAt(i, color);
     this.ornaments.instanceColor.needsUpdate = true;
     return { index: i, position: new THREE.Vector3(x, y, z), color: colorHex };
+  }
+
+  /** Quality scaling: thin the snow clumps & icicles on low-end devices */
+  applyQuality(key) {
+    const low = key === 'low';
+    for (const d of this.treeDetailMeshes || []) {
+      d.mesh.count = low ? Math.floor(d.base * 0.5) : d.base;
+    }
   }
 
   // ---------------- per-frame ----------------

@@ -115,6 +115,17 @@ export class Ground {
     shore.renderOrder = 1;
     this.group.add(shore);
 
+    // icy rim where the frozen lake meets the bank
+    const rim = new THREE.Mesh(
+      new THREE.RingGeometry(0.948, 1.0, 96),
+      new THREE.MeshBasicMaterial({ color: 0x9cc4ff, transparent: true, opacity: 0.34, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })
+    );
+    rim.rotation.x = -Math.PI / 2;
+    rim.scale.set(LAKE.rx, LAKE.rz, 1);
+    rim.position.set(LAKE.x, 0.075, LAKE.z);
+    rim.renderOrder = 1;
+    this.group.add(rim);
+
     // twinkling frost crystals on the ice
     const sparkGeo = new THREE.BufferGeometry();
     const sp = [];

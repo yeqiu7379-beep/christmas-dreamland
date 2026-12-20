@@ -108,6 +108,12 @@ export class World {
   /** Smooth camera height helper re-exported for main */
   walkHeight(x, z) { return walkHeight(x, z); }
 
+  /** Forward quality preset to detail-heavy systems */
+  applyQuality(key) {
+    if (this.decorations.applyQuality) this.decorations.applyQuality(key);
+    if (this.tree.applyQuality) this.tree.applyQuality(key);
+  }
+
   enterCabin() {
     this.inCabin = true;
     this.cabinInterior.setVisible(true);
@@ -129,6 +135,12 @@ export class World {
     this.light.update(dt, t);
     this.ground.update(dt, t);
     this.tree.update(dt, t);
+    // the lit hero tree spills a soft pool of its palette colour onto the plaza
+    if (this.decorations.setTreePool) {
+      this._poolCol = this._poolCol || new THREE.Color();
+      this._poolCol.set(this.tree.palette.glow);
+      this.decorations.setTreePool(this._poolCol, this.tree.litAnim);
+    }
     this.decorations.update(dt, t);
     this.gifts.update(dt, t);
     this.cabinInterior.update(dt, t);

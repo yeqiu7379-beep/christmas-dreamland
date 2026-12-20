@@ -706,6 +706,7 @@ class ChristmasDreamland {
     this.sm.gradePass.uniforms.uGrain.value = q.grain;
     if (this.world.decorations.smokeUniforms) this.world.decorations.smokeUniforms.uPix.value = dprFor(q);
     this.ui.refreshSettings({ quality: key, bloom: this.settings.bloom, shadows: this.settings.shadows, hint: q.hint });
+    if (this.world && this.world.applyQuality) this.world.applyQuality(key);
     if (save) { this.prefs.quality = key; this._savePrefs(); }
   }
 

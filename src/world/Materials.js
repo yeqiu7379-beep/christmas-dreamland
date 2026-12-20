@@ -18,9 +18,12 @@ export function createMaterials(tex) {
       clearcoat: 1.0, clearcoatRoughness: 0.05, envMapIntensity: 0.4,
     }),
     rock: std({ color: 0x505b70, roughness: 0.95, flatShading: true }),
+    reed: std({ color: 0x4f4a2b, roughness: 0.92 }),
+    cattail: std({ color: 0x5c3a22, roughness: 0.9 }),
 
     // --- architecture ---
     stone: std({ map: tex.stone, color: 0xa9b0c2, roughness: 0.95 }),
+    stoneLight: std({ map: tex.stone, color: 0xc9d0e0, roughness: 0.9 }),
     brick: std({ map: tex.brick, color: 0xc9b2aa, roughness: 0.92 }),
     plasterA: std({ map: tex.plasterA, roughness: 0.9 }),
     plasterB: std({ map: tex.plasterB, roughness: 0.9 }),
@@ -33,30 +36,32 @@ export function createMaterials(tex) {
     roofGreen: std({ color: 0x1f443c, roughness: 0.68, metalness: 0.08 }),
     roofBrown: std({ color: 0x3d2c24, roughness: 0.76 }),
 
-    windowWarm: std({ color: 0x3a230f, emissive: 0xffb055, emissiveIntensity: 2.5, roughness: 0.35 }),
-    windowBright: std({ color: 0x3a230f, emissive: 0xffc878, emissiveIntensity: 3.3, roughness: 0.3 }),
+    windowWarm: std({ color: 0x3a230f, emissive: 0xffb055, emissiveIntensity: 1.9, roughness: 0.35 }),
+    windowBright: std({ color: 0x3a230f, emissive: 0xffc878, emissiveIntensity: 2.7, roughness: 0.3 }),
     windowDim: std({ color: 0x2c1b0d, emissive: 0xff9c4a, emissiveIntensity: 0.75, roughness: 0.4 }),
     windowNight: new THREE.MeshBasicMaterial({ map: tex.windowNight, toneMapped: true }),
 
     // --- metal & accents ---
     gold: std({ color: 0xd8a349, roughness: 0.3, metalness: 0.92, emissive: 0x2a1a05, emissiveIntensity: 0.7 }),
-    goldGlow: std({ color: 0x6b4a18, emissive: 0xffc45e, emissiveIntensity: 2.4, roughness: 0.35, metalness: 0.6 }),
+    goldGlow: std({ color: 0x6b4a18, emissive: 0xffc45e, emissiveIntensity: 1.85, roughness: 0.35, metalness: 0.6 }),
     iron: std({ color: 0x15171e, roughness: 0.48, metalness: 0.8 }),
-    lampGlass: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.1, 2.15, 1.05), toneMapped: false }),
+    lampGlass: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.45, 1.72, 0.85), toneMapped: false }),
     lampGlassBlue: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 2.0, 2.8), toneMapped: false }),
     wire: std({ color: 0x0b0d14, roughness: 0.85 }),
     glass: new THREE.MeshPhysicalMaterial({ color: 0xbfd8ff, roughness: 0.05, metalness: 0.0, transparent: true, opacity: 0.28, depthWrite: false }),
 
     // --- nature ---
-    pine1: std({ color: 0x123223, roughness: 0.95 }),
-    pine2: std({ color: 0x1b412e, roughness: 0.95 }),
-    pine3: std({ color: 0x0f2a20, roughness: 0.95 }),
+    pine1: std({ color: 0x17392a, roughness: 0.95 }),
+    pine2: std({ color: 0x214a36, roughness: 0.95 }),
+    pine3: std({ color: 0x123026, roughness: 0.95 }),
     pineFar: std({ color: 0xffffff, roughness: 1.0 }),
     trunk: std({ map: tex.woodDark, color: 0x8d7f72, roughness: 0.95 }),
 
     // --- fabrics & interiors ---
     redFabric: std({ color: 0x7c2029, roughness: 0.88 }),
+    scarlet: std({ color: 0xa62730, roughness: 0.9 }),
     greenFabric: std({ color: 0x204736, roughness: 0.88 }),
+    holly: std({ color: 0x1c4a34, roughness: 0.85 }),
     creamFabric: std({ color: 0xd8c8a8, roughness: 0.9 }),
     leather: std({ color: 0x5a2a22, roughness: 0.66 }),
     rug: std({ map: tex.rug, roughness: 0.96 }),

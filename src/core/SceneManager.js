@@ -15,12 +15,12 @@ export const QUALITY_PRESETS = {
     hint: '流畅：适合集成显卡与老设备，保留 Bloom 柔光与基础飘雪。',
   },
   medium: {
-    name: '均衡', dpr: 1.35, bloomRes: 0.65, bloomStrength: 0.4, shadows: true, shadowSize: 1024,
+    name: '均衡', dpr: 1.35, bloomRes: 0.65, bloomStrength: 0.36, shadows: true, shadowSize: 1024,
     lampLights: 2, snowFactor: 0.62, grain: 0.013,
     hint: '均衡：开启月光阴影与 65% 飘雪，适合主流轻薄本。',
   },
   high: {
-    name: '电影', dpr: 2, bloomRes: 1.0, bloomStrength: 0.5, shadows: true, shadowSize: 2048,
+    name: '电影', dpr: 2, bloomRes: 1.0, bloomStrength: 0.42, shadows: true, shadowSize: 2048,
     lampLights: 4, snowFactor: 1.0, grain: 0.016,
     hint: '电影：全特效、高清阴影、全部街灯点光源与完整密度飘雪。',
   },
@@ -47,16 +47,27 @@ const GradeShader = {
     varying vec2 vUv;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
-      vec4 c = texture2D(tDiffuse, vUv);
+      // very subtle lens chromatic aberration toward the frame edges
+      vec2 dirq = vUv - 0.5;
+      float r2 = dot(dirq, dirq);
+      vec2 ca = dirq * r2 * 0.0075;
+      vec4 c = vec4(
+        texture2D(tDiffuse, vUv + ca).r,
+        texture2D(tDiffuse, vUv).g,
+        texture2D(tDiffuse, vUv - ca).b,
+        1.0
+      );
       vec2 q = vUv - 0.5;
       q.x *= mix(1.0, uAspect, 0.55);
-      float vig = smoothstep(0.86, 0.22, length(q));
+      float vig = smoothstep(0.88, 0.22, length(q));
       c.rgb *= mix(1.0, vig, uVignette);
 
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+      // gentle filmic S-curve
+      c.rgb = mix(c.rgb, c.rgb * c.rgb * (3.0 - 2.0 * c.rgb), 0.16);
       // cool lift in shadows, gentle warmth in highlights
       c.rgb += vec3(0.004, 0.009, 0.024) * (1.0 - smoothstep(0.0, 0.42, l));
-      c.rgb *= mix(vec3(1.0), vec3(1.035, 1.0, 0.965), smoothstep(0.45, 1.0, l));
+      c.rgb *= mix(vec3(1.0), vec3(1.045, 1.0, 0.955), smoothstep(0.45, 1.0, l));
 
       float n = hash(vUv * vec2(1920.0, 1080.0) + fract(uTime) * 71.3) - 0.5;
       c.rgb += n * uGrain;
@@ -97,7 +108,7 @@ export class SceneManager {
     this.renderPass = new RenderPass(this.scene, this.camera);
     this.composer.addPass(this.renderPass);
 
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.5, 0.55, 0.82);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.45, 0.5, 0.95);
     this.composer.addPass(this.bloomPass);
 
     this.outputPass = new OutputPass();

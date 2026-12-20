@@ -1,6 +1,8 @@
 // ============================================================
 // Decorations — street lamps, fairy-light strings, snow piles,
-// fences, pines, distant forest, mountains and chimney smoke.
+// fences, snowmen, benches, lake reeds, pines, distant forest,
+// snowy mountains, chimney smoke, lamp halos, light pools and
+// sparkling snow glints.
 // ============================================================
 import * as THREE from 'three';
 import * as BufferGeometryUtils from 'three/addons/utils/BufferGeometryUtils.js';
@@ -11,6 +13,7 @@ import { terrainHeight } from './Ground.js';
 import { mulberry32, TAU } from '../core/Utils.js';
 
 const D = Math.PI / 180;
+const LAKE = LAYOUT.lake;
 
 function mergeParts(parts) {
   const geos = parts.map(({ geo, pos = [0, 0, 0], rot = [0, 0, 0], scale = [1, 1, 1] }) => {
@@ -29,6 +32,24 @@ function mergeParts(parts) {
   return BufferGeometryUtils.mergeGeometries(geos, false);
 }
 
+/** Organically jittered unit cone (base radius 1, height 1, centred like ConeGeometry) */
+function jitterCone(seed = 1, seg = 12) {
+  const g = new THREE.ConeGeometry(1, 1, seg, 3, false);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const rad = Math.hypot(x, z);
+    if (rad < 1e-4) continue;
+    const a = Math.atan2(z, x);
+    const v = y + 0.5; // 0 at rim, 1 at tip
+    const k = 1 + 0.13 * Math.sin(a * 3 + seed) + 0.07 * Math.sin(a * 5 + seed * 2.3) + 0.05 * Math.sin(a * 9 + seed * 1.1);
+    const droop = (1 - v) * (1 - v) * 0.14 * (0.5 + 0.5 * Math.sin(a * 4 + seed * 1.7));
+    p.setXYZ(i, x * k, y - droop, z * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
 export class Decorations {
   constructor(scene, M, tex, smokePoints = []) {
     this.group = new THREE.Group();
@@ -39,32 +60,133 @@ export class Decorations {
     const rnd = this.rnd;
     const lampLightMat = M.lampGlass;
     const cone4 = new THREE.ConeGeometry(1, 1, 4);
+    this.lampFoci = [];
+    const poolList = []; // { x, z, r, color:[r,g,b], y }
 
     // ============================================================
-    // 1. Street lamps
+    // 1. Street lamps (stone plinth, turned shaft, wrought-iron
+    //    lantern, wreath, icicles, snow cap)
     // ============================================================
     const lb = new MeshBuilder();
-    const addLamp = (x, z, h = 1) => {
-      lb.add(M.iron, G.cyl, [x, 0.24, z], [0, 0, 0], [0.36, 0.48, 0.36]);
-      lb.add(M.iron, G.cyl, [x, 0.6, z], [0, 0, 0], [0.22, 0.3, 0.22]);
-      lb.add(M.iron, G.cyl, [x, 2.35 * h, z], [0, 0, 0], [0.085, 3.5 * h, 0.085]);
-      lb.add(M.gold, G.cyl, [x, 1.2, z], [0, 0, 0], [0.125, 0.1, 0.125]);
-      lb.add(M.gold, G.cyl, [x, 4.06 * h, z], [0, 0, 0], [0.16, 0.12, 0.16]);
-      lb.add(M.iron, G.box, [x, 4.2 * h, z], [0, 0, 0], [0.6, 0.07, 0.6]);
-      for (const [fx, fz] of [[-0.24, -0.24], [0.24, -0.24], [-0.24, 0.24], [0.24, 0.24]]) {
-        lb.add(M.iron, G.box, [x + fx, 4.55 * h, z + fz], [0, 0, 0], [0.06, 0.68 * h, 0.06]);
+    const addLamp = (x, z, h = 1, idx = 0) => {
+      const base = { x, y: 0, z };
+      const P = (mat, geo, lx, ly, lz, sx, sy, sz, rx = 0, ry = 0, rz = 0) => place(lb, mat, geo, base, 0, lx, ly, lz, sx, sy, sz, rx, ry, rz);
+      // octagonal stone plinth + iron collar + snow
+      P(M.stone, G.cylLow, 0, 0.13, 0, 0.54, 0.26, 0.54);
+      P(M.stoneLight, G.cylLow, 0, 0.3, 0, 0.44, 0.1, 0.44);
+      P(M.snowRoof, G.cylLow, 0, 0.4, 0, 0.46, 0.08, 0.46);
+      P(M.iron, G.cylLow, 0, 0.52, 0, 0.3, 0.3, 0.3);
+      P(M.gold, G.cylLow, 0, 0.7, 0, 0.34, 0.07, 0.34);
+      // shaft: thick base tube + slender upper pole + gold collars
+      P(M.iron, G.cyl, 0, 1.2, 0, 0.105, 1.05, 0.105);
+      P(M.iron, G.cyl, 0, 2.7 * h, 0, 0.072, 3.0 * h, 0.072);
+      P(M.gold, G.cyl, 0, 1.72, 0, 0.15, 0.085, 0.15);
+      P(M.gold, G.cyl, 0, 4.06 * h, 0, 0.165, 0.1, 0.165);
+      // lantern: base plate, frame, glass, corner ribs, top plate
+      P(M.iron, G.box, 0, 4.2 * h, 0, 0.64, 0.08, 0.64);
+      P(M.gold, G.box, 0, 4.25 * h, 0, 0.68, 0.03, 0.68);
+      for (const [fx, fz] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]) {
+        P(M.iron, G.box, fx, 4.58 * h, fz, 0.06, 0.7 * h, 0.06);
+        // icicles under the lantern corners
+        P(M.snowBright, G.cone, fx * 1.04, 4.05 * h, fz * 1.04, 0.042, 0.2 + ((idx + (fx > 0 ? 1 : 0)) % 3) * 0.09, 0.042, Math.PI, 0, 0);
       }
-      lb.add(lampLightMat, G.box, [x, 4.56 * h, z], [0, 0, 0], [0.44, 0.62 * h, 0.44]);
-      lb.add(M.iron, cone4, [x, 5.02 * h, z], [0, Math.PI / 4, 0], [0.56, 0.36, 0.56]);
-      lb.add(M.snowRoof, cone4, [x, 5.13 * h, z], [0, Math.PI / 4, 0], [0.46, 0.25, 0.46]);
-      lb.add(M.gold, G.sphere, [x, 5.34 * h, z], [0, 0, 0], [0.085, 0.085, 0.085]);
-      this.colliders.push({ x, z, r: 0.55 });
+      P(lampLightMat, G.box, 0, 4.58 * h, 0, 0.46, 0.64 * h, 0.46);
+      P(M.iron, G.box, 0, 4.96 * h, 0, 0.66, 0.08, 0.66);
+      // roof + snow + finial spike
+      P(M.iron, cone4, 0, 5.16 * h, 0, 0.68, 0.38, 0.68, 0, Math.PI / 4, 0);
+      P(M.snowRoof, cone4, 0, 5.32 * h, 0, 0.56, 0.27, 0.56, 0, Math.PI / 4, 0);
+      P(M.gold, G.sphere, 0, 5.52 * h, 0, 0.085, 0.085, 0.085);
+      P(M.gold, G.cone, 0, 5.67 * h, 0, 0.042, 0.24, 0.042);
+      // hanging ring under the roof corner
+      P(M.gold, G.torus, 0, 5.04 * h, 0.36, 0.09, 0.09, 0.09);
+      // wreath on an iron bracket, alternating sides (not on the short dock lamps)
+      if (h > 0.9) {
+        const ws = idx % 2 ? 1 : -1;
+        const wy = 3.05 * h;
+        P(M.iron, G.box, ws * 0.22, wy + 0.32, 0, 0.34, 0.04, 0.04);
+        P(M.gold, G.sphere, ws * 0.42, wy + 0.32, 0, 0.042, 0.042, 0.042);
+        P(M.pine1, G.torus, ws * 0.5, wy, 0, 0.24, 0.24, 0.34, 0, Math.PI / 2, 0);
+        P(M.holly, G.torus, ws * 0.5, wy, 0, 0.165, 0.165, 0.3, 0, Math.PI / 2, 0);
+        P(M.scarlet, G.box, ws * 0.5, wy - 0.25, 0.03, 0.16, 0.13, 0.06, 0, 0, 0.78);
+        P(M.scarlet, G.box, ws * 0.5 - 0.08, wy - 0.19, 0.03, 0.14, 0.11, 0.06, 0, 0, -0.6);
+        P(M.snowRoof, G.sphere, ws * 0.5, wy + 0.2, 0, 0.05, 0.16, 0.09);
+      }
+      this.colliders.push({ x, z, r: 0.6 });
+      const focus = new THREE.Vector3(x, 4.58 * h, z);
+      this.lampFoci.push(focus);
+      poolList.push({ x, z, r: h > 0.9 ? 7.6 : 5.6, color: [0.62, 0.36, 0.17], y: 0.065 });
     };
-    LAYOUT.lamps.forEach((l) => addLamp(l.x, l.z, 1));
-    LAYOUT.dockLamps.forEach((l) => addLamp(l.x, l.z, 0.86));
+    LAYOUT.lamps.forEach((l, i) => addLamp(l.x, l.z, 1, i));
+    LAYOUT.dockLamps.forEach((l, i) => addLamp(l.x, l.z, 0.86, i + 20));
     this.lampTops = LAYOUT.lamps.map((l) => new THREE.Vector3(l.x, 5.0, l.z));
-    const lampGroup = lb.build({ castShadow: true, receiveShadow: true, name: 'Lamps' });
-    this.group.add(lampGroup);
+    this.group.add(lb.build({ castShadow: true, receiveShadow: true, name: 'Lamps' }));
+
+    // warm halo around every lantern (single additive Points draw call)
+    {
+      const hg = new THREE.BufferGeometry().setFromPoints(this.lampFoci);
+      this.lampHaloMat = new THREE.PointsMaterial({
+        map: tex.glow, color: new THREE.Color(1.0, 0.7, 0.38), size: 4.6, sizeAttenuation: true,
+        transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending,
+        fog: false, toneMapped: false,
+      });
+      this.lampHalo = new THREE.Points(hg, this.lampHaloMat);
+      this.lampHalo.frustumCulled = false;
+      this.lampHalo.renderOrder = 3;
+      this.group.add(this.lampHalo);
+    }
+
+    // warm pools of light on the plaza, roads and doorsteps (instanced additive decals)
+    {
+      const spec = LAYOUT.specials;
+      const toWorld = (sp, lx, lz) => {
+        const c = Math.cos(sp.rot), s = Math.sin(sp.rot);
+        return { x: sp.x + lx * c + lz * s, z: sp.z - lx * s + lz * c };
+      };
+      const doors = [
+        { ...toWorld(spec.workshop, 0, 6.2), r: 9.5, color: [0.5, 0.3, 0.14] },
+        { ...toWorld(spec.giftshop, -2.85, 6.4), r: 9.0, color: [0.55, 0.34, 0.16] },
+        { ...toWorld(spec.giftshop, 1.2, 5.6), r: 8.0, color: [0.42, 0.26, 0.12] },
+        { ...toWorld(spec.cabin, 0, 6.6), r: 8.5, color: [0.5, 0.28, 0.12] },
+      ];
+      for (const d of doors) poolList.push({ ...d, y: 0.085 });
+      const n = poolList.length;
+      const pg = new THREE.PlaneGeometry(1, 1);
+      const pm = new THREE.MeshBasicMaterial({
+        map: tex.glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        toneMapped: false, fog: false,
+      });
+      this.pools = new THREE.InstancedMesh(pg, pm, n);
+      const dummy = new THREE.Object3D();
+      const col = new THREE.Color();
+      poolList.forEach((p, i) => {
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.rotation.set(-Math.PI / 2, 0, 0);
+        dummy.scale.set(p.r * 2, p.r * 2, 1);
+        dummy.updateMatrix();
+        this.pools.setMatrixAt(i, dummy.matrix);
+        this.pools.setColorAt(i, col.setRGB(p.color[0], p.color[1], p.color[2]));
+      });
+      this.pools.instanceMatrix.needsUpdate = true;
+      this.pools.instanceColor.needsUpdate = true;
+      this.pools.renderOrder = 1;
+      this.pools.frustumCulled = false;
+      this.group.add(this.pools);
+    }
+
+    // soft glow pool of the hero tree (driven by the tree's light state)
+    {
+      const tg = new THREE.PlaneGeometry(1, 1);
+      const tm = new THREE.MeshBasicMaterial({
+        map: tex.glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        toneMapped: false, fog: false, color: new THREE.Color(0, 0, 0),
+      });
+      this.treePool = new THREE.Mesh(tg, tm);
+      this.treePool.rotation.x = -Math.PI / 2;
+      this.treePool.position.set(0, 0.095, 0);
+      this.treePool.scale.set(46, 46, 1);
+      this.treePool.renderOrder = 1;
+      this.group.add(this.treePool);
+    }
 
     // ============================================================
     // 2. Fairy-light strings (instanced bulbs + sagging cables)
@@ -75,8 +197,12 @@ export class Decorations {
       const mid = a.clone().add(b).multiplyScalar(0.5);
       mid.y -= sag;
       const curve = new THREE.QuadraticBezierCurve3(a.clone(), mid, b.clone());
-      const tube = new THREE.TubeGeometry(curve, 20, radius, 5, false);
-      wireB.addRaw(M.wire, tube.toNonIndexed ? (tube.index ? tube.toNonIndexed() : tube) : tube);
+      let tube = new THREE.TubeGeometry(curve, 20, radius, 5, false);
+      if (tube.index) tube = tube.toNonIndexed();
+      for (const name of Object.keys(tube.attributes)) {
+        if (!['position', 'normal', 'uv'].includes(name)) tube.deleteAttribute(name);
+      }
+      wireB.addRaw(M.wire, tube);
       for (let i = 0; i < bulbs; i++) {
         const u = (i + 0.5) / bulbs;
         const p = curve.getPoint(u);
@@ -89,19 +215,30 @@ export class Decorations {
       const a = this.lampTops[i], b = this.lampTops[(i + 1) % this.lampTops.length];
       addString(a, b, 1.15, 15);
     }
-    // radial strings from the hero tree down to every other lamp
+    // radial strings from the hero tree down to every plaza lamp
     const treeAnchorY = 12.4;
-    for (const idx of [0, 2, 4, 6]) {
+    for (let idx = 0; idx < this.lampTops.length; idx++) {
       const lamp = this.lampTops[idx];
       const dir = new THREE.Vector3(lamp.x, 0, lamp.z).normalize();
       const a = new THREE.Vector3(dir.x * 1.45, treeAnchorY, dir.z * 1.45);
       addString(a, lamp, 1.7, 17, 0.02);
     }
-    const wireGroup = wireB.build({ castShadow: false, receiveShadow: false, name: 'LightCables' });
-    this.group.add(wireGroup);
+    // rope lights along the dock handrails
+    {
+      const Dk = LAYOUT.dock;
+      for (const sx of [-1, 1]) {
+        const rx = Dk.x + sx * (Dk.width / 2 + 0.02);
+        const p0 = new THREE.Vector3(rx, 1.26, Dk.zStart + 0.6);
+        const p1 = new THREE.Vector3(rx, 1.12, (Dk.zStart + Dk.zEnd) / 2);
+        const p2 = new THREE.Vector3(rx, 1.17, Dk.zEnd - 0.4);
+        addString(p0, p1, 0.16, 7, 0.014);
+        addString(p1, p2, 0.16, 8, 0.014);
+      }
+    }
+    this.group.add(wireB.build({ castShadow: false, receiveShadow: false, name: 'LightCables' }));
 
     // bulbs (instanced, HDR warm colours)
-    const strandBulbGeo = new THREE.SphereGeometry(0.1, 8, 6);
+    const strandBulbGeo = new THREE.SphereGeometry(0.085, 12, 8);
     const strandBulbMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
     this.strandBulbs = new THREE.InstancedMesh(strandBulbGeo, strandBulbMat, bulbPos.length);
     this.strandBulbs.frustumCulled = false;
@@ -110,7 +247,7 @@ export class Decorations {
     const dm = new THREE.Object3D();
     bulbPos.forEach((p, i) => {
       dm.position.copy(p);
-      dm.scale.setScalar(0.85 + rnd() * 0.4);
+      dm.scale.setScalar(0.8 + rnd() * 0.32);
       dm.updateMatrix();
       this.strandBulbs.setMatrixAt(i, dm.matrix);
       this.strandBulbs.setColorAt(i, new THREE.Color(0, 0, 0));
@@ -124,20 +261,23 @@ export class Decorations {
     // ============================================================
     // 3. Snow piles (instanced, flattened icosahedrons)
     // ============================================================
-    const pileGeo = new THREE.IcosahedronGeometry(1, 2);
+    const pileGeo = new THREE.IcosahedronGeometry(1, 3);
     const pp = pileGeo.attributes.position;
     for (let i = 0; i < pp.count; i++) {
       const x = pp.getX(i), y = pp.getY(i), z = pp.getZ(i);
-      const n = 1 + 0.12 * Math.sin(x * 5.1 + y * 3.3) * Math.sin(z * 4.7 + 1.3);
-      pp.setXYZ(i, x * n, Math.max(y, -0.25) * n, z * n);
+      const n = 1 + 0.055 * Math.sin(x * 4.1 + y * 2.6) * Math.sin(z * 3.9 + 1.3);
+      pp.setXYZ(i, x * n, Math.max(y, -0.2) * n, z * n);
     }
     pileGeo.computeVertexNormals();
     const pileSpots = [];
-    // plaza rim drifts (between lamps)
+    const benchDegs = [0, 90, 180, 270];
+    // plaza rim drifts (kept clear of the benches)
     for (let i = 0; i < 22; i++) {
       const a = (i / 22) * TAU + 0.12 + (rnd() - 0.5) * 0.12;
-      const r = 15.0 + rnd() * 1.4;
-      pileSpots.push([Math.cos(a) * r, Math.sin(a) * r, 1.0 + rnd() * 0.9, 0.42 + rnd() * 0.3]);
+      const deg = ((a * 180 / Math.PI) % 360 + 360) % 360;
+      if (benchDegs.some((bd) => Math.min(Math.abs(deg - bd), 360 - Math.abs(deg - bd)) < 12)) continue;
+      const r = 15.4 + rnd() * 1.4;
+      pileSpots.push([Math.cos(a) * r, Math.sin(a) * r, 0.95 + rnd() * 0.7, 0.3 + rnd() * 0.22]);
     }
     // along road edges
     for (const road of LAYOUT.roads) {
@@ -145,29 +285,28 @@ export class Decorations {
       const px = -dz, pz = dx;
       for (let k = 0; k < 9; k++) {
         const s = 16 + rnd() * 28, off = (rnd() > 0.5 ? 1 : -1) * (road.width / 2 + 0.9 + rnd() * 1.2);
-        pileSpots.push([dx * s + px * off, dz * s + pz * off, 0.9 + rnd() * 1.1, 0.35 + rnd() * 0.3]);
+        pileSpots.push([dx * s + px * off, dz * s + pz * off, 0.9 + rnd() * 0.9, 0.28 + rnd() * 0.22]);
       }
     }
     // lake shore drifts
     for (let i = 0; i < 26; i++) {
       const a = (i / 26) * TAU + rnd() * 0.1;
-      const rx = LAYOUT.lake.rx * (1.02 + rnd() * 0.07), rz = LAYOUT.lake.rz * (1.02 + rnd() * 0.07);
-      const x = LAYOUT.lake.x + Math.cos(a) * rx, z = LAYOUT.lake.z + Math.sin(a) * rz;
-      // don't block the dock entrance
+      const rx = LAKE.rx * (1.02 + rnd() * 0.07), rz = LAKE.rz * (1.02 + rnd() * 0.07);
+      const x = LAKE.x + Math.cos(a) * rx, z = LAKE.z + Math.sin(a) * rz;
       if (Math.abs(x - LAYOUT.dock.x) < 2.4 && z < LAYOUT.dock.zStart + 1.5) continue;
-      pileSpots.push([x, z, 1.2 + rnd() * 1.2, 0.4 + rnd() * 0.3]);
+      pileSpots.push([x, z, 1.15 + rnd() * 1.0, 0.3 + rnd() * 0.22]);
     }
     // by the hero tree base
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * TAU + 0.3;
-      pileSpots.push([Math.cos(a) * 6.6, Math.sin(a) * 6.6, 1.1 + rnd() * 0.8, 0.3 + rnd() * 0.2]);
+      pileSpots.push([Math.cos(a) * 6.6, Math.sin(a) * 6.6, 1.05 + rnd() * 0.65, 0.24 + rnd() * 0.16]);
     }
     this.piles = new THREE.InstancedMesh(pileGeo, M.snow, pileSpots.length);
     this.piles.castShadow = true;
     this.piles.receiveShadow = true;
     pileSpots.forEach(([x, z, sx, sy], i) => {
       const h = terrainHeight(x, z);
-      dm.position.set(x, h + sy * 0.22 - (Math.hypot(x, z) < 15 ? 0.02 : 0), z);
+      dm.position.set(x, h + sy * 0.06 - (Math.hypot(x, z) < 15 ? 0.02 : 0), z);
       dm.rotation.set(0, rnd() * TAU, 0);
       dm.scale.set(sx, sy, sx * (0.7 + rnd() * 0.5));
       dm.updateMatrix();
@@ -187,11 +326,13 @@ export class Decorations {
         const off = side * (road.width / 2 + 0.55);
         for (let s = 22; s < 46; s += 2.4) {
           const cx = dx * s + px * off, cz = dz * s + pz * off;
-          if (Math.hypot(cx - LAYOUT.lake.x, cz - LAYOUT.lake.z) < 13.5) continue;
+          if (Math.hypot(cx - LAKE.x, cz - LAKE.z) < 13.5) continue;
           const h = terrainHeight(cx, cz);
-          fb.add(M.woodDark, G.box, [cx, h + 0.52, cz], [0, road.deg * D, 0], [0.14, 1.05, 0.14]);
-          fb.add(M.snowRoof, G.box, [cx, h + 1.08, cz], [0, road.deg * D, 0], [0.2, 0.08, 0.2]);
-          // two rails reaching halfway to the next post
+          // weathered posts with a slight lean for a hand-built feel
+          const lean = ((Math.round(s * 10) % 5) - 2) * 0.012;
+          fb.add(M.woodDark, G.box, [cx, h + 0.52, cz], [lean, road.deg * D, lean * 0.6], [0.14, 1.05, 0.14]);
+          fb.add(M.snowRoof, G.box, [cx, h + 1.08, cz], [0, road.deg * D, 0], [0.2, 0.09, 0.2]);
+          fb.add(M.snowRoof, G.cone, [cx, h + 1.18, cz], [0, road.deg * D + 0.6, 0], [0.1, 0.14, 0.1]);
           const nx = dx * 1.2, nz = dz * 1.2;
           for (const ry of [0.4, 0.8]) {
             fb.add(M.woodMid, G.box, [cx + nx, h + ry, cz + nz], [0, -road.deg * D, 0], [2.4, 0.09, 0.06]);
@@ -200,11 +341,11 @@ export class Decorations {
         }
       }
     }
-    const fenceGroup = fb.build({ castShadow: true, receiveShadow: true, name: 'Fences' });
-    this.group.add(fenceGroup);
+    // tidy little garden fences beside the houses would crowd the roads — skipped
+    this.group.add(fb.build({ castShadow: true, receiveShadow: true, name: 'Fences' }));
 
     // ============================================================
-    // 5. Near pines (detailed, merged)
+    // 5. Near pines (jittered tiers, snow caps & mounds)
     // ============================================================
     const nearSpots = [
       [18, 20.5, 1.1], [63, 20.8, 0.95], [79, 21.2, 1.15], [118, 20.6, 1.0], [151, 20.9, 1.2],
@@ -212,22 +353,27 @@ export class Decorations {
       [322, 20.9, 1.1], [346, 21.2, 0.95], [30, 41.5, 1.4], [160, 41.0, 1.5], [300, 41.5, 1.35],
       [12, 41.0, 1.2],
     ];
+    const pineTiers = [1, 2, 3, 4].map((k) => jitterCone(k * 1.7, 11));
+    const pineSnow = [1, 2, 3, 4].map((k) => jitterCone(k * 1.7 + 0.8, 11));
     const pb = new MeshBuilder();
     nearSpots.forEach(([deg, r, s], k) => {
       const x = Math.cos(deg * D) * r, z = Math.sin(deg * D) * r;
       const h = terrainHeight(x, z);
       const base = { x, y: h, z };
-      place(pb, M.trunk, G.cyl, base, 0, 0, 0.7 * s, 0, 0.22 * s, 1.4 * s, 0.22 * s);
-      for (let t = 0; t < 3; t++) {
-        const ty = (1.4 + t * 1.15) * s;
-        const tr = (1.55 - t * 0.36) * s;
-        place(pb, t % 2 ? M.pine2 : M.pine1, G.cone, base, k * 0.9 + t * 0.4, 0, ty + 0.75 * s, 0, tr, 1.9 * s, tr);
-        place(pb, M.snowRoof, G.cone, base, k * 0.9 + t * 0.4, 0, ty + 1.18 * s, 0, tr * 0.8, 0.72 * s, tr * 0.8);
+      // snow mound hugging the roots
+      place(pb, M.snow, G.sphere, base, 0, 0, 0.04, 0, 1.25 * s, 0.22 * s, 1.25 * s);
+      place(pb, M.trunk, G.cyl, base, 0, 0, 0.72 * s, 0, 0.2 * s, 1.45 * s, 0.2 * s);
+      for (let t = 0; t < 4; t++) {
+        const ty = (1.15 + t * 0.92) * s;
+        const tr = (1.62 - t * 0.33) * s;
+        place(pb, t % 2 ? M.pine2 : M.pine1, pineTiers[t], base, k * 0.9 + t * 0.55, 0, ty + 0.9 * s, 0, tr, 1.8 * s, tr);
+        place(pb, M.snowRoof, pineSnow[t], base, k * 0.9 + t * 0.55 + 0.4, 0, ty + 1.32 * s, 0, tr * 0.8, 0.74 * s, tr * 0.8);
       }
+      // a little gold star on top of each near pine
+      place(pb, M.goldGlow, G.sphere, base, 0, 0, (1.15 + 3 * 0.92 + 0.9 + 0.95) * s, 0, 0.085 * s, 0.085 * s, 0.085 * s);
       this.colliders.push({ x, z, r: 0.8 * s });
     });
-    const pineGroup = pb.build({ castShadow: true, receiveShadow: true, name: 'NearPines' });
-    this.group.add(pineGroup);
+    this.group.add(pb.build({ castShadow: true, receiveShadow: true, name: 'NearPines' }));
 
     // ============================================================
     // 6. Distant pine forest (instanced, single draw call)
@@ -247,8 +393,7 @@ export class Decorations {
     while (fi < FAR_N && guard++ < 4000) {
       const a = rnd() * TAU, r = 52 + Math.pow(rnd(), 0.8) * 58;
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
-      // keep the lake and its shore clear
-      const ex = (x - LAYOUT.lake.x) / (LAYOUT.lake.rx * 1.25), ez = (z - LAYOUT.lake.z) / (LAYOUT.lake.rz * 1.25);
+      const ex = (x - LAKE.x) / (LAKE.rx * 1.25), ez = (z - LAKE.z) / (LAKE.rz * 1.25);
       if (ex * ex + ez * ez < 1.05) continue;
       const y = terrainHeight(x, z) - 0.25;
       const s = 0.9 + rnd() * 1.3;
@@ -261,29 +406,219 @@ export class Decorations {
       fi++;
     }
     this.farForest.count = fi;
+    this.farForestMax = fi;
     this.farForest.instanceMatrix.needsUpdate = true;
     if (this.farForest.instanceColor) this.farForest.instanceColor.needsUpdate = true;
     this.group.add(this.farForest);
 
     // ============================================================
-    // 7. Distant snowy mountains
+    // 7. Distant snowy mountains (jittered ridges + snow caps)
     // ============================================================
-    const mtnMat = new THREE.MeshStandardMaterial({ color: 0x8298cf, roughness: 1, flatShading: true });
+    // painted backdrop: unlit so the peaks stay a calm silhouette near sky tone (no purple wash from town lights)
+    const mtnRock = new THREE.MeshBasicMaterial({ color: 0x1c2c58, fog: false });
+    const mtnSnow = new THREE.MeshBasicMaterial({ color: 0x3c558c, fog: false });
     const mtns = new MeshBuilder();
     const mtnDefs = [
-      [200, 235, 95, 120], [228, 250, 76, 105], [255, 240, 105, 130], [282, 255, 88, 115],
-      [305, 235, 72, 100], [330, 245, 98, 125], [356, 240, 70, 95], [20, 250, 86, 110],
-      [60, 260, 100, 135], [110, 255, 92, 120], [150, 240, 78, 105], [176, 250, 100, 125],
+      [200, 262, 68, 112], [228, 278, 56, 98], [255, 268, 76, 122], [282, 282, 64, 108],
+      [305, 262, 52, 94], [330, 272, 70, 118], [356, 266, 50, 88], [20, 276, 62, 104],
+      [60, 286, 72, 126], [110, 280, 66, 112], [150, 266, 56, 98], [176, 276, 72, 118],
     ];
-    for (const [deg, r, h, w] of mtnDefs) {
+    // gentle, painterly ridge: soft lobes + a slightly leaning peak
+    const mkPeak = (seed, capOnly) => {
+      const g = new THREE.ConeGeometry(capOnly ? 0.49 : 1, capOnly ? 0.46 : 1, 12, 2);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const rad = Math.hypot(x, z);
+        const a = Math.atan2(z, x);
+        const k = 1 + 0.085 * Math.sin(a * 3 + seed) + 0.045 * Math.sin(a * 5 + seed * 1.7);
+        const lean = (1 - Math.min(1, rad / (capOnly ? 0.49 : 1))) * 0.09;
+        p.setXYZ(i, x * k + Math.cos(seed * 1.3) * lean, y, z * k + Math.sin(seed * 1.3) * lean);
+      }
+      g.computeVertexNormals();
+      return g;
+    };
+    const mtnBodies = [mkPeak(2.1, false), mkPeak(4.7, false)];
+    const mtnCaps = [mkPeak(2.1, true), mkPeak(4.7, true)];
+    mtnDefs.forEach(([deg, r, h, w], i) => {
       const a = deg * D;
-      mtns.add(mtnMat, new THREE.ConeGeometry(1, 1, 6), [Math.cos(a) * r, h * 0.5 - 4, Math.sin(a) * r], [0, a * 1.7, 0], [w, h, w * (0.75 + rnd() * 0.3)]);
-    }
-    const mtnGroup = mtns.build({ castShadow: false, receiveShadow: false, name: 'Mountains' });
-    this.group.add(mtnGroup);
+      const asp = 0.75 + rnd() * 0.3;
+      const px = Math.cos(a) * r, pz = Math.sin(a) * r;
+      const rot = a * 1.7 + i;
+      mtns.add(mtnRock, mtnBodies[i % 2], [px, h * 0.5 - 4, pz], [0, rot, 0], [w, h, w * asp]);
+      mtns.add(mtnSnow, mtnCaps[i % 2], [px, h * 0.77 - 4, pz], [0, rot, 0], [w, h, w * asp]);
+    });
+    this.group.add(mtns.build({ castShadow: false, receiveShadow: false, name: 'Mountains' }));
 
     // ============================================================
-    // 8. Chimney smoke (single Points plume system)
+    // 8. Snowmen (three charming sentinels)
+    // ============================================================
+    {
+      const sb = new MeshBuilder();
+      const addSnowman = (x, z, s, rot, hat) => {
+        const gy = terrainHeight(x, z);
+        const base = { x, y: gy, z };
+        const P = (mat, geo, lx, ly, lz, sx, sy, sz, rx = 0, ry = 0, rz = 0) => place(sb, mat, geo, base, rot, lx, ly, lz, sx, sy, sz, rx, ry, rz);
+        // snowy skirt + three snowballs
+        P(M.snow, G.sphere, 0, 0.06, 0, 1.3 * s, 0.24 * s, 1.25 * s);
+        P(M.snowBright, G.sphere, 0, 0.86 * s, 0, 0.9 * s, 0.92 * s, 0.9 * s);
+        P(M.snowBright, G.sphere, 0, 1.97 * s, 0, 0.65 * s, 0.67 * s, 0.65 * s);
+        P(M.snowBright, G.sphere, 0, 2.8 * s, 0, 0.47 * s, 0.47 * s, 0.47 * s);
+        // coal buttons
+        for (const [by, bz] of [[1.72, 0.57], [1.96, 0.63], [2.19, 0.55]]) P(M.iron, G.sphere, 0, by * s, bz * s, 0.06 * s, 0.06 * s, 0.045 * s);
+        // eyes, carrot nose, coal smile
+        P(M.iron, G.sphere, -0.16 * s, 2.89 * s, 0.39 * s, 0.055 * s, 0.06 * s, 0.05 * s);
+        P(M.iron, G.sphere, 0.16 * s, 2.89 * s, 0.39 * s, 0.055 * s, 0.06 * s, 0.05 * s);
+        P(M.toyGold, G.cone, 0, 2.78 * s, 0.62 * s, 0.075 * s, 0.42 * s, 0.075 * s, Math.PI / 2, 0, 0);
+        for (const [mx, my] of [[-0.14, 2.64], [-0.05, 2.6], [0.05, 2.6], [0.14, 2.64]]) P(M.iron, G.sphere, mx * s, my * s, 0.42 * s, 0.035 * s, 0.035 * s, 0.03 * s);
+        // scarf (ring + hanging tail)
+        P(M.scarlet, G.torus, 0, 2.44 * s, 0, 0.44 * s, 0.44 * s, 0.3 * s, Math.PI / 2, 0, 0);
+        P(M.scarlet, G.box, 0.26 * s, 2.12 * s, 0.36 * s, 0.19 * s, 0.62 * s, 0.07 * s, 0.12, 0, -0.12);
+        P(M.creamFabric, G.box, 0.26 * s, 1.8 * s, 0.4 * s, 0.2 * s, 0.07 * s, 0.08 * s, 0.12, 0, -0.12);
+        // twig arms with a little fork at the end
+        for (const sx of [-1, 1]) {
+          P(M.trunk, G.cyl, sx * 0.92 * s, 2.2 * s, 0, 0.04 * s, 1.05 * s, 0.04 * s, 0, 0, sx * 1.12);
+          P(M.trunk, G.cyl, sx * 1.42 * s, 2.44 * s, 0.04 * s, 0.03 * s, 0.3 * s, 0.03 * s, 0, 0, sx * 0.45);
+        }
+        if (hat === 'top') {
+          P(M.iron, G.cyl, 0, 3.2 * s, 0, 0.52 * s, 0.06 * s, 0.52 * s);
+          P(M.iron, G.cyl, 0, 3.45 * s, 0, 0.33 * s, 0.46 * s, 0.33 * s);
+          P(M.scarlet, G.cyl, 0, 3.3 * s, 0, 0.345 * s, 0.1 * s, 0.345 * s);
+          P(M.snowRoof, G.sphere, 0.12 * s, 3.24 * s, 0.1 * s, 0.2 * s, 0.05 * s, 0.2 * s);
+        } else {
+          // knitted bobble hat
+          P(M.greenFabric, G.sphere, 0, 3.12 * s, 0, 0.48 * s, 0.32 * s, 0.48 * s);
+          P(M.creamFabric, G.torus, 0, 3.02 * s, 0, 0.46 * s, 0.46 * s, 0.26 * s, Math.PI / 2, 0, 0);
+          P(M.creamFabric, G.sphere, 0, 3.46 * s, 0, 0.13 * s, 0.13 * s, 0.13 * s);
+        }
+        this.colliders.push({ x, z, r: 1.0 * s });
+      };
+      const sp = (deg, r) => [Math.cos(deg * D) * r, Math.sin(deg * D) * r];
+      const [s1x, s1z] = sp(84, 17.2);
+      const [s2x, s2z] = sp(262, 17.0);
+      addSnowman(s1x, s1z, 1.05, Math.atan2(-s1x, -s1z), 'top');
+      addSnowman(s2x, s2z, 0.94, Math.atan2(-s2x, -s2z), 'knit');
+      addSnowman(-32.4, 29.6, 0.88, 0.5, 'top');
+      this.group.add(sb.build({ castShadow: true, receiveShadow: true, name: 'Snowmen' }));
+    }
+
+    // ============================================================
+    // 9. Benches around the plaza (facing the tree)
+    // ============================================================
+    {
+      const bb = new MeshBuilder();
+      [0, 90, 180, 270].forEach((deg) => {
+        const a = deg * D;
+        const x = Math.cos(a) * 14.55, z = Math.sin(a) * 14.55;
+        const rot = Math.atan2(-Math.cos(a), -Math.sin(a));
+        const base = { x, y: 0, z };
+        const P = (mat, geo, lx, ly, lz, sx, sy, sz, rx = 0, ry = 0, rz = 0) => place(bb, mat, geo, base, rot, lx, ly, lz, sx, sy, sz, rx, ry, rz);
+        for (const sx of [-0.8, 0.8]) {
+          P(M.iron, G.box, sx, 0.25, 0.16, 0.07, 0.5, 0.07);
+          P(M.iron, G.box, sx, 0.25, -0.18, 0.07, 0.5, 0.07);
+          P(M.iron, G.box, sx, 0.52, 0, 0.07, 0.07, 0.52);
+          P(M.iron, G.box, sx, 0.82, -0.3, 0.07, 0.64, 0.07, -0.22, 0, 0);
+          P(M.iron, G.box, sx, 0.68, 0.2, 0.06, 0.06, 0.36);
+          P(M.gold, G.sphere, sx, 0.74, 0.36, 0.055, 0.055, 0.055);
+        }
+        for (const zz of [-0.17, 0, 0.17]) P(M.woodMid, G.box, 0, 0.57, zz, 1.9, 0.055, 0.13);
+        for (const yy of [0.8, 0.98]) P(M.woodMid, G.box, 0, yy, -0.31 - (yy - 0.62) * 0.22, 1.9, 0.14, 0.05, -0.22, 0, 0);
+        // snow resting on the seat & the top rail
+        P(M.snowRoof, G.box, 0, 0.62, 0.01, 1.86, 0.08, 0.46);
+        P(M.snowRoof, G.box, 0, 1.09, -0.42, 1.9, 0.09, 0.12, -0.22, 0, 0);
+        P(M.snowBright, G.sphere, 0.55, 0.68, 0.08, 0.22, 0.06, 0.2);
+        this.colliders.push({ x, z, r: 0.95 });
+      });
+      this.group.add(bb.build({ castShadow: true, receiveShadow: true, name: 'Benches' }));
+    }
+
+    // ============================================================
+    // 10. Reeds & cattails along the lake shore
+    // ============================================================
+    {
+      const rb = new MeshBuilder();
+      for (let c = 0; c < 30; c++) {
+        const a = rnd() * TAU;
+        const k = 1.01 + rnd() * 0.075;
+        const bx = LAKE.x + Math.cos(a) * LAKE.rx * k, bz = LAKE.z + Math.sin(a) * LAKE.rz * k;
+        if (Math.abs(bx - LAYOUT.dock.x) < 3.6 && bz < LAYOUT.dock.zStart + 3.0) continue;
+        if (Math.hypot(bx - LAYOUT.dock.x, bz - LAYOUT.dock.zStart) < 2.6) continue;
+        const nStems = 2 + Math.floor(rnd() * 3);
+        for (let i = 0; i < nStems; i++) {
+          const x = bx + (rnd() - 0.5) * 0.9, z = bz + (rnd() - 0.5) * 0.9;
+          const gy = terrainHeight(x, z);
+          const hh = 1.0 + rnd() * 1.0;
+          const lean = (rnd() - 0.5) * 0.34;
+          const lx = (rnd() - 0.5) * 0.1;
+          rb.add(M.reed, G.cyl, [x, gy + hh / 2, z], [lx, 0, lean], [0.022, hh, 0.022]);
+          const tx = x - Math.sin(lean) * hh * 0.45, ty = gy + hh * 0.86, tz = z + Math.sin(lx) * hh * 0.45;
+          if (rnd() > 0.3) rb.add(M.cattail, G.cyl, [tx, ty, tz], [lx, 0, lean], [0.058, hh * 0.2, 0.058]);
+          else rb.add(M.snowBright, G.sphere, [tx, ty + 0.04, tz], [0, 0, 0], [0.06, 0.14, 0.06]);
+        }
+      }
+      this.group.add(rb.build({ castShadow: false, receiveShadow: false, name: 'Reeds' }));
+    }
+
+    // ============================================================
+    // 11. Sparkling snow glints (twinkling diamond-dust on the snow)
+    // ============================================================
+    {
+      const COUNT = 340;
+      const pos = new Float32Array(COUNT * 3);
+      const seeds = new Float32Array(COUNT * 2);
+      let n = 0, g2 = 0;
+      while (n < COUNT && g2++ < 5000) {
+        const a = rnd() * TAU;
+        const r = 4 + Math.pow(rnd(), 0.85) * 44;
+        const x = Math.cos(a) * r, z = Math.sin(a) * r;
+        const ex = (x - LAKE.x) / LAKE.rx, ez = (z - LAKE.z) / LAKE.rz;
+        let y;
+        if (ex * ex + ez * ez < 0.98) y = 0.12;
+        else if (r < 13.3) y = 0.1;
+        else y = Math.max(terrainHeight(x, z) + 0.07, 0.07);
+        pos[n * 3] = x; pos[n * 3 + 1] = y; pos[n * 3 + 2] = z;
+        seeds[n * 2] = rnd();
+        seeds[n * 2 + 1] = 0.7 + rnd() * 1.5;
+        n++;
+      }
+      const gg = new THREE.BufferGeometry();
+      gg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      gg.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 2));
+      this.glintUniforms = { uTime: { value: 0 }, uPix: { value: Math.min(window.devicePixelRatio || 1, 2) }, uIntensity: { value: 1.0 } };
+      const gm = new THREE.ShaderMaterial({
+        uniforms: this.glintUniforms,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: /* glsl */`
+          attribute vec2 aSeed;
+          uniform float uTime; uniform float uPix; uniform float uIntensity;
+          varying float vA;
+          void main() {
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            gl_Position = projectionMatrix * mv;
+            float tw = pow(0.5 + 0.5 * sin(uTime * (1.1 + aSeed.x * 2.2) + aSeed.x * 43.0), 6.0);
+            vA = tw * uIntensity * smoothstep(120.0, 30.0, -mv.z);
+            gl_PointSize = aSeed.y * uPix * (150.0 / max(2.0, -mv.z)) * (0.55 + 0.9 * tw);
+          }`,
+        fragmentShader: /* glsl */`
+          precision highp float;
+          varying float vA;
+          void main() {
+            vec2 q = gl_PointCoord - 0.5;
+            float d = length(q);
+            float a = smoothstep(0.5, 0.02, d);
+            a *= a;
+            gl_FragColor = vec4(vec3(0.78, 0.88, 1.0) * vA * a * 1.8, a * vA);
+          }`,
+      });
+      this.glint = new THREE.Points(gg, gm);
+      this.glint.frustumCulled = false;
+      this.glint.renderOrder = 2;
+      this.glintCount = n;
+      this.group.add(this.glint);
+    }
+
+    // ============================================================
+    // 12. Chimney smoke (single Points plume system)
     // ============================================================
     this.smokePoints = smokePoints;
     if (smokePoints.length) {
@@ -348,16 +683,36 @@ export class Decorations {
     }
   }
 
+  /** The hero tree shines a soft pool of coloured light on the plaza */
+  setTreePool(color, amount) {
+    if (!this.treePool) return;
+    const k = Math.max(0, amount) * 0.3;
+    this.treePool.material.color.setRGB(color.r * k, color.g * k, color.b * k);
+  }
+
+  /** Quality scaling: trim the heaviest extras on low-end devices */
+  applyQuality(key) {
+    const low = key === 'low';
+    if (this.farForest) this.farForest.count = low ? Math.floor(this.farForestMax * 0.62) : this.farForestMax;
+    if (this.glintUniforms) {
+      this.glintUniforms.uIntensity.value = low ? 0.55 : 1.0;
+      this.glint.geometry.setDrawRange(0, low ? Math.floor(this.glintCount * 0.5) : this.glintCount);
+    }
+    if (this.lampHaloMat) this.lampHaloMat.opacity = low ? 0.3 : 0.42;
+  }
+
   update(dt, t) {
     // twinkling fairy-light strands
     const cols = this.strandBulbs.instanceColor.array;
     for (let i = 0; i < this.strandData.length; i++) {
       const b = this.strandData[i];
       const tw = 0.72 + 0.28 * Math.sin(t * 2.1 + b.phase) * Math.sin(t * 0.73 + b.phase * 0.5);
-      const k = tw * 2.6;
+      const k = tw * 2.05;
       cols[i * 3] = b.r * k; cols[i * 3 + 1] = b.g * k; cols[i * 3 + 2] = b.b * k;
     }
     this.strandBulbs.instanceColor.needsUpdate = true;
     if (this.smokeUniforms) this.smokeUniforms.uTime.value = t;
+    if (this.glintUniforms) this.glintUniforms.uTime.value = t;
+    if (this.lampHaloMat) this.lampHaloMat.opacity = 0.4 + 0.035 * Math.sin(t * 1.6) + 0.02 * Math.sin(t * 5.3);
   }
 }
