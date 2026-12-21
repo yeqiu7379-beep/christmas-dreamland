@@ -3,7 +3,7 @@
 // blizzard presets, drifting ground mist and fog coupling.
 // ============================================================
 import * as THREE from 'three';
-import { clamp, damp, mulberry32, TAU } from '../core/Utils.js';
+import { clamp, damp, mulberry32, TAU } from '../core/Utils.js?v=mxxgmrqc';
 
 export const WEATHER_PRESETS = {
   light: { label: '小雪', density: 0.28, windStrength: 0.16, speed: 0.8, size: 2.5, mist: 0.035 },

@@ -3,7 +3,7 @@
 // small mono 32 kHz MP3 (≈48 kbps via lamejs) that fits the
 // shared music box, plus tiny base64 helpers used by the store.
 // ============================================================
-import lamejs from '../../vendor/lamejs/lame.min.js';
+import lamejs from '../../vendor/lamejs/lame.min.js?v=mxxgmrqc';
 
 export class RadioError extends Error {
   constructor(code, message) {

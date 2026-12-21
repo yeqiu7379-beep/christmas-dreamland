@@ -3,7 +3,7 @@
 // runtime, no external image assets are required.
 // ============================================================
 import * as THREE from 'three';
-import { mulberry32 } from './Utils.js';
+import { mulberry32 } from './Utils.js?v=mxxgmrqc';
 
 function makeCanvas(w, h) {
   const c = document.createElement('canvas');

@@ -8,8 +8,8 @@
 // quoins, bargeboards, ridge finials, dormers, chimney pots.
 // ============================================================
 import * as THREE from 'three';
-import { MeshBuilder } from './MeshBuilder.js';
-import { signTexture } from '../core/Textures.js';
+import { MeshBuilder } from './MeshBuilder.js?v=mxxgmrqc';
+import { signTexture } from '../core/Textures.js?v=mxxgmrqc';
 
 // Unit primitives shared by every building
 const G = {

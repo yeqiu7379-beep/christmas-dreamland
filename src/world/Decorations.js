@@ -5,13 +5,13 @@
 // sparkling snow glints.
 // ============================================================
 import * as THREE from 'three';
-import { LAYOUT } from './Layout.js';
-import { MeshBuilder } from './MeshBuilder.js';
-import { placeLocal as place, UNIT_GEO as G } from './BuildingFactory.js';
-import { terrainHeight } from './Ground.js';
-import { makeSmallFir, makeFarFirGeometry } from './FirBuilder.js';
-import { mulberry32, TAU, fbm, clamp, smoothstep } from '../core/Utils.js';
-import { Mountains } from './Mountains.js';
+import { LAYOUT } from './Layout.js?v=mxxgmrqc';
+import { MeshBuilder } from './MeshBuilder.js?v=mxxgmrqc';
+import { placeLocal as place, UNIT_GEO as G } from './BuildingFactory.js?v=mxxgmrqc';
+import { terrainHeight } from './Ground.js?v=mxxgmrqc';
+import { makeSmallFir, makeFarFirGeometry } from './FirBuilder.js?v=mxxgmrqc';
+import { mulberry32, TAU, fbm, clamp, smoothstep } from '../core/Utils.js?v=mxxgmrqc';
+import { Mountains } from './Mountains.js?v=mxxgmrqc';
 
 const D = Math.PI / 180;
 const LAKE = LAYOUT.lake;

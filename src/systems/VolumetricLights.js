@@ -7,7 +7,7 @@
 // snow-dust shimmer and near-camera fade. Two draw calls total.
 // ============================================================
 import * as THREE from 'three';
-import { LAYOUT } from '../world/Layout.js';
+import { LAYOUT } from '../world/Layout.js?v=mxxgmrqc';
 
 const coneVert = /* glsl */`
   varying vec2 vUv;

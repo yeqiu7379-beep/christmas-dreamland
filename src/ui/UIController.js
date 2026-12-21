@@ -2,7 +2,7 @@
 // UIController — glass/gold HUD, side control panel, toasts,
 // interaction prompt, modals and the intro screen.
 // ============================================================
-import { compassName } from '../systems/WeatherSystem.js';
+import { compassName } from '../systems/WeatherSystem.js?v=mxxgmrqc';
 
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -48,6 +48,20 @@ export class UIController {
     this.elLoaderBar = $('loaderBar');
     this.elLoaderPct = $('loaderPct');
     this.elLoaderText = $('loaderText');
+    this.elLoaderTime = $('loaderTime');
+    // boot stopwatch + per-stage log (shown on the loader and in Settings → 加载诊断)
+    this._bootT0 = performance.now();
+    this._bootStages = [];
+    this._bootReport = null;
+    this._bootInfo = null;
+    this._bootDone = false;
+    this._loaderClock = setInterval(() => {
+      if (this._bootDone || !this.elLoaderTime) return;
+      this.elLoaderTime.textContent = `${((performance.now() - this._bootT0) / 1000).toFixed(1)}s`;
+    }, 100);
+    this.elBootDiag = $('bootDiag');
+    this.elBootDiagSummary = $('bootDiagSummary');
+    this.elBootDiagList = $('bootDiagList');
     this.elEnter = $('enterBtn');
     this.elHud = $('hud');
     this.elFade = $('fade');
@@ -297,14 +311,102 @@ export class UIController {
   // Intro / loading
   // ============================================================
   setProgress(pct, text) {
+    const p = Math.round(pct);
     this.elLoaderBar.style.width = `${pct}%`;
-    this.elLoaderPct.textContent = `${Math.round(pct)}%`;
+    this.elLoaderPct.textContent = `${p}%`;
     if (text) this.elLoaderText.textContent = text;
+    const label = this.elLoaderText.textContent;
+    const prev = this._bootStages[this._bootStages.length - 1];
+    if (!prev || prev.p !== p || prev.text !== label) {
+      this._bootStages.push({ p, text: label, t: Math.round(performance.now() - this._bootT0) });
+    }
   }
   finishLoading() {
     this.setProgress(100, '雪夜已就绪');
+    this._bootDone = true;
+    if (this._loaderClock) { clearInterval(this._loaderClock); this._loaderClock = null; }
+    const totalMs = Math.round(performance.now() - this._bootT0);
+    if (this.elLoaderTime) this.elLoaderTime.textContent = `${(totalMs / 1000).toFixed(1)}s`;
+    this._bootReport = this._makeBootReport(totalMs);
+    this._saveBootReport();
+    this._renderBootDiag();
     this.elLoader.classList.add('is-done');
     this.elEnter.disabled = false;
+  }
+
+  /** Collapse the recorded percent steps into one row per loading stage. */
+  _makeBootReport(totalMs) {
+    const rows = [];
+    let cur = null;
+    this._bootStages.forEach((s) => {
+      if (!cur || cur.label !== s.text) {
+        if (cur) cur.end = s.t;
+        cur = { label: s.text, start: s.t, end: s.t, p: s.p };
+        rows.push(cur);
+      }
+      cur.end = Math.max(cur.end, s.t);
+    });
+    if (rows.length) rows[rows.length - 1].end = totalMs;
+    const stages = rows.map((r) => ({ label: r.label, p: r.p, ms: Math.max(0, r.end - r.start) }));
+    const nav = (typeof navigator !== 'undefined') ? navigator : {};
+    return {
+      at: Date.now(), totalMs, stages,
+      ua: nav.userAgent || '', cores: nav.hardwareConcurrency || 0, mem: nav.deviceMemory || 0,
+      dpr: Math.round((window.devicePixelRatio || 1) * 100) / 100,
+      ...(this._bootInfo || {}),
+    };
+  }
+
+  /** Filled in by main once the renderer / quality are known. */
+  setBootInfo(info) {
+    this._bootInfo = { ...(this._bootInfo || {}), ...info };
+    if (this._bootReport) {
+      Object.assign(this._bootReport, info);
+      this._saveBootReport();
+      this._renderBootDiag();
+    }
+  }
+
+  _saveBootReport() {
+    try { if (this._bootReport) localStorage.setItem('christmas_boot_last', JSON.stringify(this._bootReport)); } catch (e) { /* ignore */ }
+  }
+
+  _detectShell(ua) {
+    ua = ua || '';
+    if (/MicroMessenger/i.test(ua)) return '微信内置';
+    if (/QQ\//i.test(ua)) return 'QQ 内置';
+    if (/iPhone|iPad|iPod/i.test(ua)) return 'iOS WebKit';
+    if (/Android/i.test(ua)) { const m = ua.match(/Chrome\/(\d+)/); return m ? `Android Chrome ${m[1]}` : 'Android 浏览器'; }
+    if (/Edg\//i.test(ua)) return 'Edge 桌面';
+    if (/Chrome\//i.test(ua)) return 'Chrome 桌面';
+    return '桌面浏览器';
+  }
+
+  _renderBootDiag() {
+    if (!this.elBootDiagList || !this.elBootDiagSummary) return;
+    let rep = this._bootReport;
+    if (!rep) { try { rep = JSON.parse(localStorage.getItem('christmas_boot_last') || 'null'); } catch (e) { rep = null; } }
+    if (!rep || !rep.totalMs) { this.elBootDiagSummary.textContent = '暂无记录'; return; }
+    const secs = (ms) => `${(ms / 1000).toFixed(ms >= 10000 ? 1 : 2)}s`;
+    this.elBootDiagSummary.textContent = secs(rep.totalMs);
+    const list = this.elBootDiagList;
+    list.innerHTML = '';
+    const addRow = (label, value, cls = '') => {
+      const li = document.createElement('li');
+      if (cls) li.className = cls;
+      const b = document.createElement('b'); b.textContent = label;
+      const sp = document.createElement('span'); sp.textContent = value;
+      li.append(b, sp); list.appendChild(li);
+    };
+    (rep.stages || []).forEach((s) => {
+      if (s.ms < 25 && s.label !== '正在唤醒雪夜…') return;
+      addRow(`${s.p}% · ${s.label}`, secs(s.ms), s.ms > 6000 ? 'is-slow' : '');
+    });
+    const dev = [this._detectShell(rep.ua), rep.cores ? `${rep.cores} 核` : '', rep.mem ? `${rep.mem}GB 内存` : '', rep.dpr ? `DPR ${rep.dpr}` : ''].filter(Boolean).join(' · ');
+    addRow('设备', dev, 'is-head');
+    const qn = { low: '流畅', medium: '均衡', high: '电影' }[rep.quality] || rep.quality;
+    addRow('画质', `${qn || '—'}${rep.touch ? ' · 触屏' : ''}`, 'is-head');
+    if (rep.gpu) addRow('渲染器', String(rep.gpu).length > 52 ? String(rep.gpu).slice(0, 52) + '…' : String(rep.gpu), 'is-head');
   }
   hideIntro() {
     this.elIntro.classList.add('is-out');
@@ -732,6 +834,7 @@ export class UIController {
     if (bloom !== undefined) this.setToggle(this.elToggleBloom, bloom);
     if (shadows !== undefined) this.setToggle(this.elToggleShadows, shadows);
     if (hint) this.elQualityHint.textContent = hint;
+    this._renderBootDiag();
   }
 
   // ============================================================

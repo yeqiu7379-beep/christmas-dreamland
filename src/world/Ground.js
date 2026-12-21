@@ -2,10 +2,10 @@
 // Ground — snow terrain, plaza, snow roads, frozen lake & dock.
 // ============================================================
 import * as THREE from 'three';
-import { LAYOUT } from './Layout.js';
-import { smoothstep, fbm, mulberry32, clamp } from '../core/Utils.js';
-import { MeshBuilder } from './MeshBuilder.js';
-import { placeLocal as place, UNIT_GEO as G } from './BuildingFactory.js';
+import { LAYOUT } from './Layout.js?v=mxxgmrqc';
+import { smoothstep, fbm, mulberry32, clamp } from '../core/Utils.js?v=mxxgmrqc';
+import { MeshBuilder } from './MeshBuilder.js?v=mxxgmrqc';
+import { placeLocal as place, UNIT_GEO as G } from './BuildingFactory.js?v=mxxgmrqc';
 
 const LAKE = LAYOUT.lake;
 

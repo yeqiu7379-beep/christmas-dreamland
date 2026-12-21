@@ -4,23 +4,23 @@
 // audio and UI, then drives the render loop.
 // ============================================================
 import * as THREE from 'three';
-import { SceneManager, QUALITY_PRESETS } from './core/SceneManager.js';
-import { createTextures } from './core/Textures.js';
-import { loadPbrTextures, buildEnvironment } from './core/PbrTextures.js';
-import { createMaterials } from './world/Materials.js';
-import { LightManager } from './systems/LightManager.js';
-import { WeatherSystem, WEATHER_PRESETS, compassName } from './systems/WeatherSystem.js';
-import { InteractionSystem } from './systems/InteractionSystem.js';
-import { SparkBurstSystem } from './systems/Particles.js';
-import { AudioSystem } from './systems/AudioSystem.js';
-import { UIController } from './ui/UIController.js';
-import { World } from './world/World.js';
-import { LAYOUT } from './world/Layout.js';
-import { PALETTES, LIGHT_MODES, treeRadiusAt } from './world/TreeSystem.js';
-import { BLESSINGS } from './entities/GiftSystem.js';
-import { WishCardSystem } from './entities/WishCardSystem.js';
-import { SharedMusicBox, RADIO_MAX_TRACKS } from './systems/SharedMusicBox.js';
-import { clamp, damp, TAU } from './core/Utils.js';
+import { SceneManager, QUALITY_PRESETS } from './core/SceneManager.js?v=mxxgmrqc';
+import { createTextures } from './core/Textures.js?v=mxxgmrqc';
+import { loadPbrTextures, buildEnvironment } from './core/PbrTextures.js?v=mxxgmrqc';
+import { createMaterials } from './world/Materials.js?v=mxxgmrqc';
+import { LightManager } from './systems/LightManager.js?v=mxxgmrqc';
+import { WeatherSystem, WEATHER_PRESETS, compassName } from './systems/WeatherSystem.js?v=mxxgmrqc';
+import { InteractionSystem } from './systems/InteractionSystem.js?v=mxxgmrqc';
+import { SparkBurstSystem } from './systems/Particles.js?v=mxxgmrqc';
+import { AudioSystem } from './systems/AudioSystem.js?v=mxxgmrqc';
+import { UIController } from './ui/UIController.js?v=mxxgmrqc';
+import { World } from './world/World.js?v=mxxgmrqc';
+import { LAYOUT } from './world/Layout.js?v=mxxgmrqc';
+import { PALETTES, LIGHT_MODES, treeRadiusAt } from './world/TreeSystem.js?v=mxxgmrqc';
+import { BLESSINGS } from './entities/GiftSystem.js?v=mxxgmrqc';
+import { WishCardSystem } from './entities/WishCardSystem.js?v=mxxgmrqc';
+import { SharedMusicBox, RADIO_MAX_TRACKS } from './systems/SharedMusicBox.js?v=mxxgmrqc';
+import { clamp, damp, TAU } from './core/Utils.js?v=mxxgmrqc';
 
 const STORE_KEY = 'christmas_dreamland_prefs_v1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -201,6 +201,7 @@ class ChristmasDreamland {
     this.ui.setProgress(100, '雪夜已就绪');
     await sleep(260);
     this.ui.finishLoading();
+    this.ui.setBootInfo({ quality: this.qualityKey, gpu: this.sm.gpuName || '', touch: this.touchMode });
 
     // The distant snow ranges stream in one layer per frame right after the
     // loader finishes: they never delay the "进入" button, and by the time
@@ -217,9 +218,11 @@ class ChristmasDreamland {
     const step = () => {
       if (!this.world || this.world.mountainsBuilt()) return;
       this.world.buildMountainsStep();
-      requestAnimationFrame(step);
+      // yield between layers so taps / CSS transitions on the title screen never stutter
+      setTimeout(() => requestAnimationFrame(step), 90);
     };
-    requestAnimationFrame(step);
+    // let the "推门而入" button settle first; the ranges stream in quietly behind the intro
+    setTimeout(() => requestAnimationFrame(step), 650);
   }
 
   // ============================================================

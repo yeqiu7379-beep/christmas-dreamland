@@ -5,8 +5,8 @@
 //  • Gift Shop hint lights a guiding beam over one hidden box
 // ============================================================
 import * as THREE from 'three';
-import { LAYOUT } from '../world/Layout.js';
-import { clamp, damp, mulberry32, TAU } from '../core/Utils.js';
+import { LAYOUT } from '../world/Layout.js?v=mxxgmrqc';
+import { clamp, damp, mulberry32, TAU } from '../core/Utils.js?v=mxxgmrqc';
 
 const WRAP_COLORS = { toyRed: 0x8f2029, toyBlue: 0x26457c, toyGreen: 0x1f4a38, toyCream: 0xd9c9a9, toyGold: 0xc7963f };
 const RIBBON_COLORS = { toyGold: 0xe6b355, toyRed: 0xa82630, toyCream: 0xefe3cc };

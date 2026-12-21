@@ -6,10 +6,10 @@
 //  • armchair, rug, side table, bookshelf, small lit tree
 // ============================================================
 import * as THREE from 'three';
-import { LAYOUT } from '../world/Layout.js';
-import { MeshBuilder } from '../world/MeshBuilder.js';
-import { placeLocal as place, UNIT_GEO as G } from '../world/BuildingFactory.js';
-import { mulberry32, clamp, damp, TAU } from '../core/Utils.js';
+import { LAYOUT } from '../world/Layout.js?v=mxxgmrqc';
+import { MeshBuilder } from '../world/MeshBuilder.js?v=mxxgmrqc';
+import { placeLocal as place, UNIT_GEO as G } from '../world/BuildingFactory.js?v=mxxgmrqc';
+import { mulberry32, clamp, damp, TAU } from '../core/Utils.js?v=mxxgmrqc';
 
 const ROOM = { halfW: 5.5, halfD: 4.0, height: 5.4 };
 

@@ -11,7 +11,7 @@
 // melted into the night with aerial haze.
 // ============================================================
 import * as THREE from 'three';
-import { TAU, clamp, noise2, fbm } from '../core/Utils.js';
+import { TAU, clamp, noise2, fbm } from '../core/Utils.js?v=mxxgmrqc';
 
 // Each range is sampled in its own rotated frame so the value-noise
 // ridges never line up with the world axes.

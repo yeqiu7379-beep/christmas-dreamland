@@ -12,7 +12,7 @@
 // baked into whole small firs for the town's pines.
 // ============================================================
 import * as THREE from 'three';
-import { mulberry32, clamp } from '../core/Utils.js';
+import { mulberry32, clamp } from '../core/Utils.js?v=mxxgmrqc';
 
 const AW = 1024, AH = 1024;
 const PAD = 4;

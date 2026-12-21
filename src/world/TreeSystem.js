@@ -8,10 +8,10 @@
 //  • "ignite" sequence: light wave rises from the roots to the star
 // ============================================================
 import * as THREE from 'three';
-import { TAU, clamp, smoothstep, mulberry32 } from '../core/Utils.js';
-import { makeStarShape } from './BuildingFactory.js';
-import { MeshBuilder } from './MeshBuilder.js';
-import { makeBoughVariant, makeSpireSink } from './FirBuilder.js';
+import { TAU, clamp, smoothstep, mulberry32 } from '../core/Utils.js?v=mxxgmrqc';
+import { makeStarShape } from './BuildingFactory.js?v=mxxgmrqc';
+import { MeshBuilder } from './MeshBuilder.js?v=mxxgmrqc';
+import { makeBoughVariant, makeSpireSink } from './FirBuilder.js?v=mxxgmrqc';
 
 const G = {
   box: new THREE.BoxGeometry(1, 1, 1),

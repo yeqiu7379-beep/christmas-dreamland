@@ -12,8 +12,8 @@
 //    appear on the tree while you watch
 // ============================================================
 import * as THREE from 'three';
-import { TAU, clamp, mulberry32 } from '../core/Utils.js';
-import { TIERS, treeRadiusAt } from '../world/TreeSystem.js';
+import { TAU, clamp, mulberry32 } from '../core/Utils.js?v=mxxgmrqc';
+import { TIERS, treeRadiusAt } from '../world/TreeSystem.js?v=mxxgmrqc';
 
 export const CARD_MAX_TEXT = 40;
 export const CARD_MAX_NAME = 12;
@@ -189,7 +189,7 @@ function snowflake(ctx, x, y, r, color, alpha = 0.85, lw = 1.2) {
 export class WishCardSystem {
   /**
    * @param {THREE.Scene} scene
-   * @param {{ tree: import('../world/TreeSystem.js').TreeSystem }} opts
+   * @param {{ tree: import('../world/TreeSystem.js?v=mxxgmrqc').TreeSystem }} opts
    */
   constructor(scene, { tree }) {
     this.scene = scene;

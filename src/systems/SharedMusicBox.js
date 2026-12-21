@@ -7,7 +7,7 @@
 // ============================================================
 import {
   encodeClipToMp3, bytesToBase64, base64ToBytes, RadioError, formatDuration, RADIO_AUDIO,
-} from '../lib/audioEncode.js';
+} from '../lib/audioEncode.js?v=mxxgmrqc';
 
 const STORE_BASE = 'https://textdb.online';
 const META_KEY = 'christmas-dreamland-musicbox-8f3kqz7m2x';

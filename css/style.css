@@ -148,10 +148,15 @@ svg { display: block; }
   transition: width 0.45s var(--ease);
 }
 .loader-meta {
-  display: flex; justify-content: space-between;
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
   margin-top: 12px;
   font-size: 12px; letter-spacing: 0.16em;
   color: var(--faint);
+}
+.loader-side { display: inline-flex; align-items: baseline; gap: 10px; flex: none; }
+.loader-side em {
+  font-style: normal; font-size: 11px; letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.24); font-variant-numeric: tabular-nums;
 }
 
 .btn-gold {
@@ -751,6 +756,32 @@ input[type="range"]::-moz-range-thumb {
 .keys { list-style: none; display: flex; flex-direction: column; gap: 9px; margin-top: 10px; }
 .keys li { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); letter-spacing: 0.05em; }
 .keys em { font-style: normal; color: var(--faint); }
+
+/* boot diagnostics (collapsed by default — tucked away in Settings) */
+.diag {
+  margin-top: 14px; padding: 2px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 14px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.diag summary {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 11px 0; cursor: pointer; list-style: none;
+  font-size: 12px; letter-spacing: 0.14em; color: var(--muted);
+}
+.diag summary::-webkit-details-marker { display: none; }
+.diag summary em { font-style: normal; color: var(--gold-hi); letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+.diag-list { list-style: none; margin: 0; padding: 8px 0 6px; border-top: 1px solid rgba(255, 255, 255, 0.05); }
+.diag-list li {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+  padding: 4px 0; font-size: 11.5px; letter-spacing: 0.03em; color: var(--faint);
+}
+.diag-list li b { font-weight: 400; color: var(--muted); min-width: 0; }
+.diag-list li span { color: var(--gold-hi); font-variant-numeric: tabular-nums; flex: none; }
+.diag-list li.is-slow span { color: #ffb27a; }
+.diag-list li.is-head { margin-top: 5px; padding-top: 7px; border-top: 1px solid rgba(255, 255, 255, 0.045); }
+.diag-list li.is-head b { color: var(--faint); letter-spacing: 0.1em; }
+.diag-list li.is-head span { color: var(--muted); font-size: 11px; max-width: 64%; text-align: right; word-break: break-word; }
+.diag .hint { padding: 2px 0 10px; }
 
 /* ============================================================
    MODAL

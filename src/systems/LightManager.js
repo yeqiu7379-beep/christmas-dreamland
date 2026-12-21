@@ -4,7 +4,7 @@
 //  soft shadows + warm practical lights (tree, lamps, hearth).
 // ============================================================
 import * as THREE from 'three';
-import { LAYOUT } from '../world/Layout.js';
+import { LAYOUT } from '../world/Layout.js?v=mxxgmrqc';
 
 export class LightManager {
   constructor(scene) {

@@ -3,9 +3,9 @@
 // roaming, wall collision, pointer raycasting & click dispatch.
 // ============================================================
 import * as THREE from 'three';
-import { clamp, damp } from '../core/Utils.js';
-import { LAYOUT } from '../world/Layout.js';
-import { walkHeight } from '../world/Ground.js';
+import { clamp, damp } from '../core/Utils.js?v=mxxgmrqc';
+import { LAYOUT } from '../world/Layout.js?v=mxxgmrqc';
+import { walkHeight } from '../world/Ground.js?v=mxxgmrqc';
 
 const PLAYER_RADIUS = 0.6;
 const EYE = LAYOUT.eyeHeight;

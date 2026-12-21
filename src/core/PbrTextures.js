@@ -84,8 +84,8 @@ export async function loadPbrTextures(maxAnisotropy = 8, onProgress, onDownload)
   let dlMax = 0;
   const report = (v) => { if (v > dlMax) { dlMax = v; if (onDownload) onDownload(dlMax); } };
   const [pbrMod, treeMod] = await Promise.all([
-    importAssetModule('../assets/pbrData.js', () => import('../assets/pbrData.js'), (r) => report(r * 0.9)),
-    importAssetModule('../assets/treeData.js', () => import('../assets/treeData.js'), (r) => report(0.9 + r * 0.1)),
+    importAssetModule('../assets/pbrData.js', () => import('../assets/pbrData.js?v=mxxgmrqc'), (r) => report(r * 0.9)),
+    importAssetModule('../assets/treeData.js', () => import('../assets/treeData.js?v=mxxgmrqc'), (r) => report(0.9 + r * 0.1)),
   ]);
   const PBR_SETS = pbrMod.PBR_SETS;
   const PBR_HDRI = pbrMod.PBR_HDRI;

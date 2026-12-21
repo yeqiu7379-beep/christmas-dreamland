@@ -13,7 +13,7 @@
   <meta property="og:url" content="https://yeqiu7379-beep.github.io/christmas-dreamland/" />
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1330'/%3E%3Cpath d='M32 9l6.8 15.2L55 26l-12 11.4L46 54 32 45.6 18 54l3-16.6L9 26l16.2-1.8z' fill='%23f3c76b'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./css/style.css" />
+  <link rel="stylesheet" href="./css/style.css?v=mxxgmrqc" />
   <script type="importmap">
     {
       "imports": {
@@ -37,7 +37,7 @@
 
         <div class="loader" id="loader">
           <div class="loader-track"><div class="loader-bar" id="loaderBar"></div></div>
-          <div class="loader-meta"><span id="loaderText">正在唤醒雪夜…</span><span id="loaderPct">0%</span></div>
+          <div class="loader-meta"><span id="loaderText">正在唤醒雪夜…</span><span class="loader-side"><em id="loaderTime">0.0s</em><span id="loaderPct">0%</span></span></div>
         </div>
 
         <button id="enterBtn" class="btn-gold" disabled>
@@ -342,6 +342,11 @@
               <li><span><kbd>Esc</kbd></span><em>离开小屋 / 关闭面板</em></li>
             </ul>
           </div>
+          <details class="diag" id="bootDiag">
+            <summary><span>加载诊断</span><em id="bootDiagSummary">—</em></summary>
+            <ul class="diag-list" id="bootDiagList"></ul>
+            <p class="hint">记录本次打开时每个加载阶段的耗时。如果打开很慢，展开这里截图发给开发者，就能看出时间花在了哪一步。</p>
+          </details>
         </section>
       </aside>
 
@@ -362,6 +367,6 @@
     <div id="fatal" class="fatal is-hidden"></div>
   </div>
 
-  <script type="module" src="./src/main.js"></script>
+  <script type="module" src="./src/main.js?v=mxxgmrqc"></script>
 </body>
 </html>

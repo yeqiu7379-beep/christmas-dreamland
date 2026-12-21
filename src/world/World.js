@@ -6,15 +6,15 @@
 // and the progress bar moves smoothly instead of freezing).
 // ============================================================
 import * as THREE from 'three';
-import { LAYOUT } from './Layout.js';
-import { Ground, walkHeight } from './Ground.js';
-import { SkyDome } from './SkyDome.js';
-import { TreeSystem } from './TreeSystem.js';
-import { Decorations } from './Decorations.js';
-import { buildHouse, buildWorkshop, buildGiftShop, buildCabin, HOUSE_VARIANTS } from './BuildingFactory.js';
-import { GiftSystem } from '../entities/GiftSystem.js';
-import { CabinInterior } from '../entities/FireplaceCabin.js';
-import { VolumetricLights } from '../systems/VolumetricLights.js';
+import { LAYOUT } from './Layout.js?v=mxxgmrqc';
+import { Ground, walkHeight } from './Ground.js?v=mxxgmrqc';
+import { SkyDome } from './SkyDome.js?v=mxxgmrqc';
+import { TreeSystem } from './TreeSystem.js?v=mxxgmrqc';
+import { Decorations } from './Decorations.js?v=mxxgmrqc';
+import { buildHouse, buildWorkshop, buildGiftShop, buildCabin, HOUSE_VARIANTS } from './BuildingFactory.js?v=mxxgmrqc';
+import { GiftSystem } from '../entities/GiftSystem.js?v=mxxgmrqc';
+import { CabinInterior } from '../entities/FireplaceCabin.js?v=mxxgmrqc';
+import { VolumetricLights } from '../systems/VolumetricLights.js?v=mxxgmrqc';
 
 const nextFrame = () => new Promise((r) => {
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => r());
