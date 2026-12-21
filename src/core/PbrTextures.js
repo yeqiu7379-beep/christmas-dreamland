@@ -9,6 +9,45 @@ import * as THREE from 'three';
 
 const LOADER = new THREE.TextureLoader();
 
+/**
+ * Fetch a big data module while reporting real download progress (0..1),
+ * then evaluate it from a blob URL. Falls back to the bundler-inlined
+ * module (single-file build / offline file://) whenever streaming is not
+ * possible.
+ */
+async function importAssetModule(relUrl, fallback, onBytes) {
+  try {
+    if (typeof fetch !== 'function' || typeof ReadableStream === 'undefined' || (typeof location !== 'undefined' && location.protocol === 'file:')) {
+      throw new Error('streaming unavailable');
+    }
+    const res = await fetch(new URL(relUrl, import.meta.url));
+    if (!res.ok) throw new Error('http ' + res.status);
+    const total = Number(res.headers.get('content-length')) || 0;
+    const reader = res.body && res.body.getReader ? res.body.getReader() : null;
+    let text;
+    if (reader) {
+      const chunks = [];
+      let got = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        got += value.length;
+        if (onBytes) onBytes(total ? Math.min(0.99, got / total) : 0.5);
+      }
+      text = await new Blob(chunks).text();
+    } else {
+      text = await res.text();
+    }
+    if (onBytes) onBytes(1);
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+    try { return await import(url); } finally { URL.revokeObjectURL(url); }
+  } catch (e) {
+    // offline / single-file build: the module is already inlined by the bundler
+    return fallback();
+  }
+}
+
 function loadOne(url, { srgb = false, aniso = 8, name = '', clamp = false } = {}) {
   return new Promise((resolve, reject) => {
     LOADER.load(
@@ -37,13 +76,16 @@ function loadOne(url, { srgb = false, aniso = 8, name = '', clamp = false } = {}
  * @param {number} maxAnisotropy renderer.capabilities.getMaxAnisotropy()
  * @param {(ratio:number)=>void} [onProgress] 0..1
  */
-export async function loadPbrTextures(maxAnisotropy = 8, onProgress) {
+export async function loadPbrTextures(maxAnisotropy = 8, onProgress, onDownload) {
   // The photo-scanned sets are multi-megabyte data modules: import them lazily
   // so the page's module graph (and the loading bar) starts immediately on
   // slow mobile networks instead of blocking on these downloads first.
+  // both files stream in parallel; keep the overall download figure monotonic
+  let dlMax = 0;
+  const report = (v) => { if (v > dlMax) { dlMax = v; if (onDownload) onDownload(dlMax); } };
   const [pbrMod, treeMod] = await Promise.all([
-    import('../assets/pbrData.js'),
-    import('../assets/treeData.js'),
+    importAssetModule('../assets/pbrData.js', () => import('../assets/pbrData.js'), (r) => report(r * 0.9)),
+    importAssetModule('../assets/treeData.js', () => import('../assets/treeData.js'), (r) => report(0.9 + r * 0.1)),
   ]);
   const PBR_SETS = pbrMod.PBR_SETS;
   const PBR_HDRI = pbrMod.PBR_HDRI;

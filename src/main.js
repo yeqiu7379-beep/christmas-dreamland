@@ -109,7 +109,8 @@ class ChristmasDreamland {
     await nextFrame();
     this.pbr = await loadPbrTextures(
       this.sm.renderer.capabilities.getMaxAnisotropy(),
-      (ratio) => this.ui.setProgress(12 + Math.round(ratio * 14), '正在加载写实材质与夜空…')
+      (ratio) => this.ui.setProgress(22 + Math.round(ratio * 5), '正在加载写实材质与夜空…'),
+      (ratio) => this.ui.setProgress(12 + Math.round(ratio * 10), '正在加载写实材质与夜空…')
     );
     this.ui.setProgress(27, '研磨雪夜的色彩与木纹…');
     await nextFrame();
