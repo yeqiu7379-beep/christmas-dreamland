@@ -6,8 +6,6 @@
 // single-file offline build alike.
 // ============================================================
 import * as THREE from 'three';
-import { PBR_SETS, PBR_HDRI } from '../assets/pbrData.js';
-import { FIR_ATLAS } from '../assets/treeData.js';
 
 const LOADER = new THREE.TextureLoader();
 
@@ -40,6 +38,16 @@ function loadOne(url, { srgb = false, aniso = 8, name = '', clamp = false } = {}
  * @param {(ratio:number)=>void} [onProgress] 0..1
  */
 export async function loadPbrTextures(maxAnisotropy = 8, onProgress) {
+  // The photo-scanned sets are multi-megabyte data modules: import them lazily
+  // so the page's module graph (and the loading bar) starts immediately on
+  // slow mobile networks instead of blocking on these downloads first.
+  const [pbrMod, treeMod] = await Promise.all([
+    import('../assets/pbrData.js'),
+    import('../assets/treeData.js'),
+  ]);
+  const PBR_SETS = pbrMod.PBR_SETS;
+  const PBR_HDRI = pbrMod.PBR_HDRI;
+  const FIR_ATLAS = treeMod.FIR_ATLAS;
   const aniso = Math.max(1, Math.min(8, maxAnisotropy || 1));
   const slots = Object.keys(PBR_SETS);
   let total = 4; // hdri + 3 fir maps
