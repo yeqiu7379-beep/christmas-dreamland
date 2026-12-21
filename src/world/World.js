@@ -1,6 +1,9 @@
 // ============================================================
 // World — assembles the town: ground, sky, hero tree, buildings,
 // decorations, hidden gifts and the enterable hearth cabin.
+// Building is split into a few async stages so the loader can keep
+// painting between the heavy steps (mobile browsers stay responsive
+// and the progress bar moves smoothly instead of freezing).
 // ============================================================
 import * as THREE from 'three';
 import { LAYOUT } from './Layout.js';
@@ -13,8 +16,13 @@ import { GiftSystem } from '../entities/GiftSystem.js';
 import { CabinInterior } from '../entities/FireplaceCabin.js';
 import { VolumetricLights } from '../systems/VolumetricLights.js';
 
+const nextFrame = () => new Promise((r) => {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => r());
+  else setTimeout(r, 0);
+});
+
 export class World {
-  constructor(scene, { tex, M, light, interaction, particles, pbr }) {
+  constructor(scene, { tex, M, light, interaction, particles, pbr, quality }) {
     this.scene = scene;
     this.tex = tex;
     this.M = M;
@@ -22,25 +30,26 @@ export class World {
     this.light = light;
     this.interaction = interaction;
     this.particles = particles;
+    this.quality = quality || 'high';
+    // plaza snow-mask resolution: a soft alpha mask, so 256 px looks identical to 512 once stretched
+    this.maskSize = this.quality === 'low' ? 256 : this.quality === 'medium' ? 320 : 384;
     this.inCabin = false;
     this.smokePoints = [];
     this.colliders = [];
+    this.houses = [];
+  }
 
-    // ---------- sky & ground ----------
-    this.sky = new SkyDome(scene, light.moonDir);
-    this.ground = new Ground(scene, M, tex, pbr);
-
-    // ---------- hero tree ----------
-    this.tree = new TreeSystem(scene, M, tex, light);
-    this.colliders.push({ x: LAYOUT.tree.x, z: LAYOUT.tree.z, r: 5.0 });
-
-    // ---------- special buildings ----------
-    const S = LAYOUT.specials;
+  /** Build the whole town; yields a frame between stages so the loading bar keeps animating. */
+  async build(onStage) {
+    const stage = async (pct, label) => {
+      if (onStage) onStage(pct, label);
+      await nextFrame();
+    };
     const placeBuilding = (h, def, info, extraColliders = []) => {
       h.group.position.set(def.x, 0, def.z);
       h.group.rotation.y = def.rot;
       h.group.updateMatrixWorld(true);
-      scene.add(h.group);
+      this.scene.add(h.group);
       // convert local smoke anchors to world space
       for (const p of h.smoke) {
         this.smokePoints.push(p.clone().applyMatrix4(h.group.matrixWorld));
@@ -50,64 +59,80 @@ export class World {
         const w = c.local.clone().applyMatrix4(h.group.matrixWorld);
         this.colliders.push({ x: w.x, z: w.z, r: c.r });
       }
-      if (info) interaction.addOutdoor(h.group, info);
+      if (info) this.interaction.addOutdoor(h.group, info);
       return h;
     };
 
+    // ---------- sky & ground ----------
+    await stage(44, '正在铺开雪地与冰湖…');
+    this.sky = new SkyDome(this.scene, this.light.moonDir);
+    this.ground = new Ground(this.scene, this.M, this.tex, this.pbr, { maskSize: this.maskSize });
+
+    // ---------- hero tree ----------
+    await stage(50, '正在立起中央圣诞巨松…');
+    this.tree = new TreeSystem(this.scene, this.M, this.tex, this.light);
+    this.colliders.push({ x: LAYOUT.tree.x, z: LAYOUT.tree.z, r: 5.0 });
+
+    // ---------- special buildings ----------
+    await stage(54, '正在搭建木屋与工作室…');
+    const S = LAYOUT.specials;
     this.workshop = placeBuilding(
-      buildWorkshop(M), S.workshop,
+      buildWorkshop(this.M), S.workshop,
       { type: 'building', id: 'workshop', label: '点击 · 圣诞老人工作室' },
       [{ local: new THREE.Vector3(7.4, 0, -0.4), r: 3.1 }]
     );
     this.giftshop = placeBuilding(
-      buildGiftShop(M), S.giftshop,
+      buildGiftShop(this.M), S.giftshop,
       { type: 'building', id: 'giftshop', label: '点击 · 圣诞礼品店' }
     );
     this.cabin = placeBuilding(
-      buildCabin(M), S.cabin,
+      buildCabin(this.M), S.cabin,
       { type: 'building', id: 'cabin', label: '点击 · 推门进入壁炉小屋' }
     );
 
-    // ---------- regular timber houses ----------
-    this.houses = [];
-    LAYOUT.houses.forEach((hdef, i) => {
+    // ---------- regular timber houses (in two batches so the main thread can breathe) ----------
+    const houseCount = LAYOUT.houses.length;
+    const half = Math.ceil(houseCount / 2);
+    const buildHouseAt = (i) => {
+      const hdef = LAYOUT.houses[i];
       const v = HOUSE_VARIANTS[hdef.variant % HOUSE_VARIANTS.length];
       const s = hdef.scale;
       const o = { ...v, w: v.w * s, d: v.d * s, wallH: v.wallH * s, roofH: v.roofH * s, name: `House_${i}` };
-      o.wallMat = M[v.wallMat];
-      o.roofMat = M[v.roofMat];
-      o.shutterMat = v.shutterMat ? M[v.shutterMat] : null;
-      o.timber = M.woodDark;
+      o.wallMat = this.M[v.wallMat];
+      o.roofMat = this.M[v.roofMat];
+      o.shutterMat = v.shutterMat ? this.M[v.shutterMat] : null;
+      o.timber = this.M.woodDark;
       // vary window warmth per house
-      const h = buildHouse(M, o);
+      const h = buildHouse(this.M, o);
       this.houses.push(placeBuilding(h, hdef, { type: 'house', index: i, label: '点击 · 看看这栋木屋' }));
-    });
+    };
+    for (let i = 0; i < half; i++) buildHouseAt(i);
+    await stage(60, '正在搭建另一侧的木屋…');
+    for (let i = half; i < houseCount; i++) buildHouseAt(i);
 
     // ---------- decorations (lamps, strings, piles, forest, mountains, smoke) ----------
-    this.decorations = new Decorations(scene, M, tex, this.smokePoints);
+    await stage(64, '正在种下雪松与堆起远山…');
+    this.decorations = new Decorations(this.scene, this.M, this.tex, this.smokePoints);
     this.colliders.push(...this.decorations.colliders);
-    interaction.setColliders(this.colliders);
+    this.interaction.setColliders(this.colliders);
 
-    // ---------- volumetric light cones (lantern shafts + hero tree halo) ----------
-    this.volumetrics = new VolumetricLights(scene);
-
-    // ---------- hidden gifts ----------
-    this.gifts = new GiftSystem(scene, M, tex, particles);
+    // ---------- volumetric light cones, hidden gifts & the interior cabin ----------
+    await stage(70, '正在挂起灯串与藏好礼物…');
+    this.volumetrics = new VolumetricLights(this.scene);
+    this.gifts = new GiftSystem(this.scene, this.M, this.tex, this.particles);
     this.gifts.gifts.forEach((g) => {
-      interaction.addOutdoor(g.group, { type: 'gift', index: g.index, id: g.def.id, label: '点击 · 打开神秘礼物' });
+      this.interaction.addOutdoor(g.group, { type: 'gift', index: g.index, id: g.def.id, label: '点击 · 打开神秘礼物' });
     });
-
-    // ---------- hero tree is clickable ----------
-    interaction.addOutdoor(this.tree.group, { type: 'tree', label: '点击 · 为圣诞树挂上一枚新装饰' });
-
-    // ---------- interior cabin ----------
-    this.cabinInterior = new CabinInterior(scene, M, tex, light);
+    // hero tree is clickable
+    this.interaction.addOutdoor(this.tree.group, { type: 'tree', label: '点击 · 为圣诞树挂上一枚新装饰' });
+    // interior cabin
+    this.cabinInterior = new CabinInterior(this.scene, this.M, this.tex, this.light);
     this.cabinInterior.stockings.forEach((s, i) => {
-      interaction.addInterior(s.group, { type: 'stocking', index: i, label: '点击 · 看看圣诞袜里藏着什么' });
+      this.interaction.addInterior(s.group, { type: 'stocking', index: i, label: '点击 · 看看圣诞袜里藏着什么' });
     });
-    interaction.addInterior(this.cabinInterior.fireHit, { type: 'fire', label: '点击 · 添柴 / 拨弄炉火' });
-    interaction.addInterior(this.cabinInterior.doorHit, { type: 'exit', label: '点击 · 推门回到雪夜小镇' });
-    this.cabinInterior.onSpark = (pos, opts) => particles && particles.burst(pos, opts);
+    this.interaction.addInterior(this.cabinInterior.fireHit, { type: 'fire', label: '点击 · 添柴 / 拨弄炉火' });
+    this.interaction.addInterior(this.cabinInterior.doorHit, { type: 'exit', label: '点击 · 推门回到雪夜小镇' });
+    this.cabinInterior.onSpark = (pos, opts) => this.particles && this.particles.burst(pos, opts);
   }
 
   /** Smooth camera height helper re-exported for main */

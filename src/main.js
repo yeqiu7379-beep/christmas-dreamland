@@ -87,8 +87,10 @@ class ChristmasDreamland {
     await nextFrame();
 
     const canvas = document.getElementById('scene');
+    // decide the target quality up front so the renderer allocates its HDR targets once
+    const preferredQ = this.qualityKey || (this.touchMode ? 'low' : null);
     try {
-      this.sm = new SceneManager(canvas);
+      this.sm = new SceneManager(canvas, preferredQ);
     } catch (err) {
       console.error(err);
       this.ui.showFatal('无法初始化 WebGL 渲染器。请使用支持 WebGL2 的桌面浏览器（Chrome / Edge / Firefox / Safari 最新版），并确认已开启硬件加速。');
@@ -126,7 +128,10 @@ class ChristmasDreamland {
     this.audio = new AudioSystem();
     this.world = new World(this.scene, {
       tex: this.tex, M: this.M, pbr: this.pbr, light: this.light, interaction: this.interaction, particles: this.particles,
+      quality: this.qualityKey,
     });
+    // build the town in stages so the loader bar keeps painting between the heavy steps
+    await this.world.build((pct, label) => this.ui.setProgress(pct, label));
 
     // night-sky HDRI → image based lighting: cool sky sheen on wet cobbles, ice, gold & glass
     this.envRT = buildEnvironment(this.sm.renderer, this.pbr.hdri);

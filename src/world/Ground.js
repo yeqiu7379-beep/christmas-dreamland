@@ -97,7 +97,7 @@ function cloneTiled(t, rx, ry) {
 }
 
 export class Ground {
-  constructor(scene, M, tex, pbr) {
+  constructor(scene, M, tex, pbr, opts = {}) {
     this.group = new THREE.Group();
     this.group.name = 'Ground';
     scene.add(this.group);
@@ -176,7 +176,7 @@ export class Ground {
     // snow creeping in from the plaza rim onto the wet cobbles (no hard curb ring any more)
     const ovR = R + 0.3;
     const ovRep = (ovR * 2) / ((M.snowRoof.userData && M.snowRoof.userData.worldUV) || 2.3);
-    const mask = plazaSnowMask(512);
+    const mask = plazaSnowMask(opts.maskSize || 512);   // soft alpha mask — 256 px is indistinguishable once stretched over the plaza
     const overlayMat = new THREE.MeshStandardMaterial({
       map: cloneTiled(pbr.snow.map, ovRep, ovRep),
       normalMap: cloneTiled(pbr.snow.normal, ovRep, ovRep),

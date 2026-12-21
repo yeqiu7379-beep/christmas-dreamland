@@ -67,7 +67,7 @@ function crestWall(o, a) {
  * Height of one range at (x, z).
  * crest(bearing) · radial envelope · domain-warped crag field
  */
-function rangeHeight(o, x, z) {
+function rangeHeight(o, x, z, crest) {
   const r = Math.hypot(x, z);
   const u = (r - o.r0) / (o.r1 - o.r0);
   if (u <= 0) return o.yBase;
@@ -81,8 +81,9 @@ function rangeHeight(o, x, z) {
     const s = Math.min(1, (u - o.crest) / (1 - o.crest));
     D = 1 - 0.94 * s * s * (3 - 2 * s);
   }
-  const a = Math.atan2(z, x);
-  const hc = crestWall(o, a) - o.yBase;
+  // the crest line depends only on the bearing, so the ring builder passes
+  // a precomputed per-column value (saves a full crest evaluation per vertex)
+  const hc = (crest !== undefined ? crest : crestWall(o, Math.atan2(z, x))) - o.yBase;
 
   // domain-warped ridged multifractal → buttresses, couloirs & crags
   const rx = x * ROT.c - z * ROT.s;
@@ -115,13 +116,18 @@ function buildRangeGeometry(o) {
   const cols = seg + 1;
   const RA = new Float32Array(rings + 1);
   const H = new Float32Array((rings + 1) * seg);
+  const CA = new Float32Array(seg), SA = new Float32Array(seg), CR = new Float32Array(seg);
+  for (let i = 0; i < seg; i++) {
+    const a = (i / seg) * TAU;
+    CA[i] = Math.cos(a); SA[i] = Math.sin(a);
+    CR[i] = crestWall(o, a);
+  }
 
   for (let j = 0; j <= rings; j++) {
     const r = o.r0 + (o.r1 - o.r0) * (j / rings);
     RA[j] = r;
     for (let i = 0; i < seg; i++) {
-      const a = (i / seg) * TAU;
-      H[j * seg + i] = rangeHeight(o, Math.cos(a) * r, Math.sin(a) * r);
+      H[j * seg + i] = rangeHeight(o, CA[i] * r, SA[i] * r, CR[i]);
     }
   }
   const hv = (j, i) => H[j * seg + ((i % seg) + seg) % seg];

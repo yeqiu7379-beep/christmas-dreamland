@@ -919,10 +919,13 @@ export function stripeTexture(c1 = '#a7262f', c2 = '#f3e9d2', seed = 61, size = 
 // ------------------------------------------------------------
 // Wooden sign board with gilded serif text
 // ------------------------------------------------------------
+const _signCache = new Map();
 export function signTexture(title, sub = '', { w = 512, h = 160, bg = '#231710', fg = '#f6d690', seed = 71 } = {}) {
+  const key = [title, sub, w, h, bg, fg, seed].join('|');
+  if (_signCache.has(key)) return _signCache.get(key);
   const c = makeCanvas(w, h), ctx = c.getContext('2d'), rnd = mulberry32(seed);
   ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 20; i++) {
     ctx.strokeStyle = `rgba(${rnd() > 0.5 ? '90,60,35' : '10,6,4'},${0.15 + rnd() * 0.2})`;
     ctx.lineWidth = 1 + rnd() * 2;
     const y = rnd() * h;
@@ -932,17 +935,22 @@ export function signTexture(title, sub = '', { w = 512, h = 160, bg = '#231710',
   ctx.strokeStyle = 'rgba(240,200,120,0.75)'; ctx.lineWidth = 4; ctx.strokeRect(10, 10, w - 20, h - 20);
   ctx.strokeStyle = 'rgba(240,200,120,0.35)'; ctx.lineWidth = 1.5; ctx.strokeRect(18, 18, w - 36, h - 36);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  // gilded title: a light glow pass + a crisp pass (a giant shadowBlur costs more than it shows)
   ctx.fillStyle = fg;
-  ctx.shadowColor = 'rgba(255,190,90,0.6)'; ctx.shadowBlur = 14;
   ctx.font = `600 ${sub ? Math.round(h * 0.36) : Math.round(h * 0.42)}px "Cormorant Garamond","Noto Serif SC",Georgia,serif`;
-  ctx.fillText(title, w / 2, sub ? h * 0.42 : h * 0.52);
+  const tx = w / 2, ty = sub ? h * 0.42 : h * 0.52;
+  ctx.shadowColor = 'rgba(255,190,90,0.6)'; ctx.shadowBlur = Math.max(4, Math.round(h * 0.045));
+  ctx.fillText(title, tx, ty);
+  ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0;
+  ctx.fillText(title, tx, ty);
   if (sub) {
-    ctx.shadowBlur = 6;
     ctx.fillStyle = 'rgba(250,228,180,0.82)';
     ctx.font = `500 ${Math.round(h * 0.17)}px "Cormorant Garamond","Noto Serif SC",Georgia,serif`;
     ctx.fillText(sub, w / 2, h * 0.74);
   }
-  return toTexture(c);
+  const t = toTexture(c);
+  _signCache.set(key, t);
+  return t;
 }
 
 // ------------------------------------------------------------
@@ -1031,7 +1039,7 @@ export function createTextures() {
     windowGlow: windowGlowTexture(128),
     windowInterior: [0, 1, 2, 3, 4].map((v) => windowInteriorTexture(v)),
     windowShop: windowInteriorTexture(5, 256, 132),
-    snowBump: snowBumpTexture(512, 11),
+    snowBump: snowBumpTexture(384, 11),
     shore: lakeShoreTexture(16, 10, 43),
     dot: softDotTexture(128),
     glow: softDotTexture(128, 'rgba(255,255,255,1)', 'rgba(255,255,255,0.45)'),

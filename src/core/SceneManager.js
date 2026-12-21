@@ -102,7 +102,7 @@ const GradeShader = {
 };
 
 export class SceneManager {
-  constructor(canvas) {
+  constructor(canvas, preferredKey = null) {
     this.canvas = canvas;
     this.qualityKey = 'high';
     this.quality = QUALITY_PRESETS.high;
@@ -143,21 +143,39 @@ export class SceneManager {
     this.gradePass = new ShaderPass(GradeShader);
     this.composer.addPass(this.gradePass);
 
-    this._onResize = this.resize.bind(this);
-    window.addEventListener('resize', this._onResize);
-    this.resize();
-
-    // --- GPU tier auto detection (first launch only) ---
+    // --- GPU tier auto detection (runs before the first resize, so the
+    //     post-processing targets are allocated once — at the final quality) ---
     let auto = 'high';
+    let gpuName = '';
     try {
       const gl = renderer.getContext();
       const dbg = gl.getExtension('WEBGL_debug_renderer_info');
       const name = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
-      this.gpuName = name;
+      gpuName = name;
       if (/swiftshader|llvmpipe|software|basic render/i.test(name)) auto = 'low';
       else if (/intel.*(hd|uhd) graphics|mali|adreno/i.test(name)) auto = 'medium';
     } catch (e) { /* ignore */ }
+    this.gpuName = gpuName;
     this.autoQuality = auto;
+    const key = (preferredKey && QUALITY_PRESETS[preferredKey]) ? preferredKey : auto;
+    this.qualityKey = key;
+    this.quality = QUALITY_PRESETS[key];
+    this._applyPresetToPasses(this.quality);
+
+    this._onResize = this.resize.bind(this);
+    window.addEventListener('resize', this._onResize);
+    this.resize();
+  }
+
+  _applyPresetToPasses(q) {
+    this.bloomPass.strength = q.bloomStrength;
+    this.bloomPass.radius = q.bloomRadius ?? 0.5;
+    this.bloomPass.threshold = q.bloomThreshold ?? 0.95;
+    const gu = this.gradePass.uniforms;
+    gu.uGrain.value = q.grain;
+    gu.uEdgeBlur.value = q.edgeBlur ?? 0;
+    gu.uContrast.value = q.contrast ?? 0.16;
+    gu.uSat.value = q.saturation ?? 1.0;
   }
 
   get aspect() { return this.camera.aspect; }
@@ -165,14 +183,17 @@ export class SceneManager {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, this.quality.dpr);
+    const bloomW = Math.max(64, Math.round(w * 0.5 * this.quality.bloomRes));
+    const bloomH = Math.max(64, Math.round(h * 0.5 * this.quality.bloomRes));
+    // skip when nothing changed — re-sizing the composer reallocates every HDR target
+    if (this._rw === w && this._rh === h && this._rdpr === dpr && this._rbw === bloomW && this._rbh === bloomH) return;
+    this._rw = w; this._rh = h; this._rdpr = dpr; this._rbw = bloomW; this._rbh = bloomH;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(dpr);
     this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    const bloomW = Math.max(64, Math.round(w * 0.5 * this.quality.bloomRes));
-    const bloomH = Math.max(64, Math.round(h * 0.5 * this.quality.bloomRes));
     this.bloomPass.setSize(bloomW, bloomH);
     this.gradePass.uniforms.uAspect.value = w / h;
     this.gradePass.uniforms.uPx.value.set(1 / (w * dpr), 1 / (h * dpr));
@@ -183,15 +204,7 @@ export class SceneManager {
     if (!QUALITY_PRESETS[key]) key = 'high';
     this.qualityKey = key;
     this.quality = QUALITY_PRESETS[key];
-    const q = this.quality;
-    this.bloomPass.strength = q.bloomStrength;
-    this.bloomPass.radius = q.bloomRadius ?? 0.5;
-    this.bloomPass.threshold = q.bloomThreshold ?? 0.95;
-    const gu = this.gradePass.uniforms;
-    gu.uGrain.value = q.grain;
-    gu.uEdgeBlur.value = q.edgeBlur ?? 0;
-    gu.uContrast.value = q.contrast ?? 0.16;
-    gu.uSat.value = q.saturation ?? 1.0;
+    this._applyPresetToPasses(this.quality);
     this.resize();
     return this.quality;
   }

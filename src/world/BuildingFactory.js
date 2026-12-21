@@ -490,7 +490,7 @@ export function buildHouse(M, o = {}) {
   if (sign) {
     const sw = sign.w ?? 3.4, sh = sign.h ?? 1.05;
     const sy = sign.y ?? (wallTop - 0.95);
-    const tex = signTexture(sign.text, sign.sub ?? '', { w: 768, h: Math.round(768 * sh / sw), seed: sign.seed ?? 7 });
+    const tex = signTexture(sign.text, sign.sub ?? '', { w: 640, h: Math.round(640 * sh / sw), seed: sign.seed ?? 7 });
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.42 });
     signMesh = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, 0.1), mat);
     signMesh.position.set(sign.x ?? 0, sy, d / 2 + 0.22);
