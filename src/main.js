@@ -19,6 +19,7 @@ import { LAYOUT } from './world/Layout.js';
 import { PALETTES, LIGHT_MODES, treeRadiusAt } from './world/TreeSystem.js';
 import { BLESSINGS } from './entities/GiftSystem.js';
 import { WishCardSystem } from './entities/WishCardSystem.js';
+import { SharedMusicBox, RADIO_MAX_TRACKS } from './systems/SharedMusicBox.js';
 import { clamp, damp, TAU } from './core/Utils.js';
 
 const STORE_KEY = 'christmas_dreamland_prefs_v1';
@@ -52,6 +53,7 @@ class ChristmasDreamland {
     this.giftHinted = new Set();
     this.entered = false;
     this._lastWeatherChip = '';
+    this._sharedTok = 0;
   }
 
   _loadPrefs() {
@@ -148,6 +150,21 @@ class ChristmasDreamland {
         : `圣诞树上新挂上了 ${list.length} 张卡片`;
       this.ui.toast(msg, { icon: '✎', duration: 4200 });
     };
+
+    // dream radio — shared music box (audience-uploaded clips, one shared playlist)
+    this.radio = new SharedMusicBox();
+    this.radio.onChange = () => this.syncSharedUI();
+    this.radio.onRemoteNew = (list) => {
+      const first = list[list.length - 1];
+      const msg = list.length === 1
+        ? `梦境电台新增了一首《${first.title}》`
+        : `梦境电台新增了 ${list.length} 首新声音`;
+      this.ui.toast(msg, { icon: '♪', duration: 4200 });
+    };
+    this.audio.onSharedStep = (dir) => this._stepShared(dir);
+    this.audio.onSharedEnded = () => this._stepShared(1);
+    this.ui.setRadioName(this.radio.getSavedName());
+    this.radio.start();
 
     this.ui.setProgress(74, '藏好礼物，生起炉火…');
     await nextFrame();
@@ -628,6 +645,10 @@ class ChristmasDreamland {
       onToggleMusic: (on) => { this.settings.musicOn = on; this.audio.setMusicOn(on); this.syncMusicUI(); },
       onToggleSfx: (on) => { this.settings.sfxOn = on; this.audio.setSfxOn(on); this.syncMusicUI(); },
       onToggleAmbience: (on) => { this.settings.ambienceOn = on; this.audio.setAmbienceOn(on); this.syncMusicUI(); },
+      onSharedSelect: (id) => this._playShared(id),
+      onSharedUpload: (file, title, by) => this._uploadShared(file, title, by),
+      onSharedDelete: (id) => this._deleteShared(id),
+      onSharedRefresh: () => this._refreshRadio(),
       onQuality: (q) => {
         this.applyQuality(q, true);
         this.audio.sfx('ui');
@@ -647,7 +668,7 @@ class ChristmasDreamland {
       onPanelOpen: (tab) => {
         if (tab === 'gifts') this.syncGiftUI();
         if (tab === 'weather') this.syncWeatherUI(true);
-        if (tab === 'music') this.syncMusicUI();
+        if (tab === 'music') { this.syncMusicUI(); if (this.radio) this.radio.refresh(); }
         if (tab === 'settings') this.ui.refreshSettings({ quality: this.qualityKey, bloom: this.settings.bloom, shadows: this.settings.shadows, hint: QUALITY_PRESETS[this.qualityKey].hint });
         if (tab === 'tree') this.ui.refreshTree({ lit: this.world.tree.isLit, palette: this.world.tree.paletteKey, mode: this.world.tree.mode, ornCount: this.world.tree.ornamentCount, orbColors: this._ornColorList(this.world.tree.ornamentCount) });
         if (tab === 'cards' && this.cards) { this.syncCardsUI(); this.cards.refresh(); }
@@ -755,6 +776,127 @@ class ChristmasDreamland {
       musicOn: a.musicOn, sfxOn: a.sfxOn, ambienceOn: a.ambienceOn,
       musicVol: a.musicVol, sfxVol: a.sfxVol,
     });
+    if (this.radio) this.syncSharedUI();
+  }
+
+  // ============================================================
+  // Dream radio · shared music box
+  // ============================================================
+  syncSharedUI() {
+    const r = this.radio;
+    if (!r || !this.ui || !this.ui.refreshSharedMusic) return;
+    const a = this.audio;
+    const np = a ? a.nowPlaying : null;
+    const sharedActive = !!(np && np.shared && np.id);
+    const playing = !!(a && a.playing && a.musicOn);
+    const mineIds = new Set(Object.keys(r.mine || {}).filter((id) => r.tracks.some((t) => t.id === id)));
+    this.ui.refreshSharedMusic({
+      tracks: r.tracks,
+      activeId: sharedActive ? np.id : null,
+      playing,
+      loadingId: r.loadingId,
+      uploading: r.uploading,
+      mineIds,
+      status: r.status,
+      error: r.error,
+      busy: !!r._refreshing,
+      max: RADIO_MAX_TRACKS,
+    });
+  }
+
+  async _playShared(id, force = false) {
+    const r = this.radio;
+    const track = r.tracks.find((t) => t.id === id);
+    if (!track) { this.ui.toast('这首音频已经不在歌单里了', { icon: '♪' }); return; }
+    const np = this.audio.nowPlaying;
+    const same = np && np.shared && np.id === id;
+    if (same && !force) {
+      // clicking the clip that is already selected toggles play / pause
+      this.audio.toggle();
+      this.syncMusicUI();
+      this.audio.sfx('ui');
+      return;
+    }
+    if (!this.audio.ready) { this.ui.toast('请先推门进入小镇，再点播共享音乐', { icon: '♪' }); return; }
+    const tok = ++this._sharedTok;
+    r.setLoading(id);
+    this.audio.sfx('ui');
+    try {
+      const buf = await r.loadBuffer(track, this.audio.ctx);
+      if (tok !== this._sharedTok) return;
+      r.setLoading(null);
+      this.audio.playShared(track, buf);
+      this.syncMusicUI();
+    } catch (e) {
+      if (tok !== this._sharedTok) return;
+      r.setLoading(null);
+      this.ui.toast(e && e.message ? e.message : '音频加载失败，请稍后再试', { icon: '♪', duration: 3800 });
+    }
+  }
+
+  /** prev / next inside the shared playlist, or auto-advance when a clip ends */
+  async _stepShared(dir) {
+    const r = this.radio;
+    const list = r.tracks || [];
+    if (!list.length) {
+      if (this.audio.mode === 'shared') this.audio.stopShared(true);
+      return;
+    }
+    const cur = this.audio.sharedTrack && this.audio.sharedTrack.id;
+    let i = list.findIndex((t) => t.id === cur);
+    if (i < 0) i = dir > 0 ? -1 : 0;
+    const next = list[(((i + dir) % list.length) + list.length) % list.length];
+    await this._playShared(next.id, true);
+  }
+
+  async _uploadShared(file, title, by) {
+    const r = this.radio;
+    if (r.uploading && !r.uploading.done) return;
+    this.audio.sfx('ui');
+    try {
+      if (by) r.saveName(by);
+      const job = r.upload(file, { title, by: by || r.getSavedName(), ctx: this.audio.ctx || null });
+      this.ui.scrollToShared();
+      const { track, buffer } = await job;
+      this.ui.scrollToShared();
+      this.ui.elSharedTitle.value = '';
+      this.ui.toast(`《${track.title}》已加入梦境电台`, { icon: '♪', duration: 3600 });
+      if (buffer && this.audio.ready && this.audio.musicOn) {
+        this._sharedTok++;
+        this.audio.playShared(track, buffer);
+        this.syncMusicUI();
+      }
+      setTimeout(() => { if (this.radio && this.radio.uploading && this.radio.uploading.done) this.radio.clearUpload(); }, 2800);
+    } catch (e) {
+      const msg = (e && e.message) ? e.message : '上传失败，请稍后重试';
+      this.ui.showSharedError(msg);
+      this.ui.scrollToShared();
+      this.ui.toast(msg, { icon: '♪', duration: 4200 });
+    }
+  }
+
+  async _deleteShared(id) {
+    const r = this.radio;
+    try {
+      await r.deleteTrack(id);
+      const np = this.audio.nowPlaying;
+      if (np && np.shared && np.id === id) this.audio.stopShared(true);
+      this.syncMusicUI();
+      this.ui.toast('已从共享歌单移除', { icon: '♪', duration: 2800 });
+    } catch (e) {
+      const msg = (e && e.message) ? e.message : '移除失败，请稍后再试';
+      this.ui.showSharedError(msg);
+      this.ui.toast(msg, { icon: '♪', duration: 3800 });
+    }
+  }
+
+  async _refreshRadio() {
+    const r = this.radio;
+    if (!r || r._refreshing) return;
+    this.audio.sfx('ui');
+    await r.refresh();
+    this.syncSharedUI();
+    if (r.status === 'error') this.ui.toast('暂时连不上梦境电台，稍后再试', { icon: '♪' });
   }
 
   // ============================================================

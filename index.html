@@ -274,8 +274,28 @@
             </div>
             <div class="eq" id="eq"><i></i><i></i><i></i><i></i><i></i></div>
           </div>
+          <div class="group radio-box">
+            <div class="radio-head">
+              <p class="group-title">梦境电台 · 共享音乐盒</p>
+              <span class="radio-count" id="sharedCount"></span>
+            </div>
+            <div class="track-list shared-list" id="sharedTrackList"></div>
+            <p class="radio-empty" id="sharedEmpty">还没有人留下声音——你可以是第一个。</p>
+            <p class="hint">上传一段短音频（不超过 60 秒），压成轻量 MP3 放进共用歌单，所有来访者都能听见。请只上传原创或你有权分享的声音。</p>
+            <div class="radio-fields">
+              <input type="text" id="sharedTitle" class="radio-input" maxlength="24" placeholder="曲名（可选）" autocomplete="off" />
+              <input type="text" id="sharedBy" class="radio-input" maxlength="12" placeholder="署名（可选）" autocomplete="off" />
+            </div>
+            <input type="file" id="sharedFile" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac,.opus" hidden />
+            <button class="btn-gold btn-block radio-upload-btn" id="btnSharedPick"><span class="btn-gold-inner">✧ 选择音频并上传</span></button>
+            <div class="radio-progress" id="sharedProgress" hidden>
+              <div class="progress"><div class="progress-bar" id="sharedProgressBar"></div></div>
+              <p class="radio-status" id="sharedStatusText"></p>
+            </div>
+            <button class="btn-ghost btn-block radio-refresh-btn" id="btnSharedRefresh">刷新梦境电台</button>
+          </div>
           <div class="group">
-            <p class="group-title">曲目</p>
+            <p class="group-title">内置曲目 · 八音盒现场合成</p>
             <div class="track-list" id="trackList"></div>
           </div>
           <div class="group">

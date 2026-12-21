@@ -660,6 +660,71 @@ input[type="range"]::-moz-range-thumb {
 }
 .track-item.is-active .t-idx, .track-item.is-active .t-desc { color: var(--gold); }
 
+/* dream radio · shared music box */
+.radio-box {
+  padding: 15px 15px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(246, 220, 170, 0.12);
+  background: linear-gradient(165deg, rgba(255, 236, 200, 0.055), rgba(255, 236, 200, 0.015));
+  gap: 11px;
+}
+.radio-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.radio-count { font-size: 11.5px; letter-spacing: 0.12em; color: var(--faint); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.radio-box .hint { margin-top: 0; }
+.radio-fields { display: flex; gap: 8px; }
+.radio-input {
+  flex: 1; min-width: 0;
+  font-family: var(--serif); font-size: 14px; letter-spacing: 0.04em;
+  color: #fbf2df;
+  background: rgba(4, 8, 20, 0.5);
+  border: 1px solid rgba(246, 220, 170, 0.16);
+  border-radius: 12px;
+  padding: 9px 11px;
+  outline: none;
+  user-select: text; -webkit-user-select: text;
+  transition: border-color 0.3s, box-shadow 0.3s, background 0.3s;
+}
+.radio-input::placeholder { color: rgba(232, 222, 205, 0.4); }
+.radio-input:focus { border-color: rgba(240, 200, 130, 0.6); background: rgba(6, 11, 26, 0.72); box-shadow: 0 0 0 3px rgba(240, 195, 106, 0.12); }
+.radio-upload-btn .btn-gold-inner { padding: 11px 18px; font-size: 14.5px; }
+.radio-upload-btn.is-busy { pointer-events: none; opacity: 0.75; filter: saturate(0.75); }
+.radio-progress { display: flex; flex-direction: column; gap: 7px; }
+.radio-progress[hidden] { display: none; }
+.radio-progress .progress { margin-top: 0; height: 3px; }
+.radio-progress .progress-bar { transition: width 0.35s linear; }
+.radio-status { font-size: 12.5px; letter-spacing: 0.05em; color: var(--muted); line-height: 1.5; }
+.radio-status.is-error { color: #ffb8a6; }
+.radio-status.is-done { color: var(--gold-hi); }
+.shared-list:empty { display: none; }
+.shared-list { max-height: 212px; overflow-y: auto; padding-right: 3px; }
+.shared-list::-webkit-scrollbar { width: 3px; }
+.shared-list::-webkit-scrollbar-thumb { background: rgba(240, 195, 106, 0.28); border-radius: 3px; }
+.shared-row { display: flex; align-items: stretch; gap: 6px; }
+.shared-row .track-item { flex: 1; min-width: 0; padding: 10px 12px; gap: 10px; }
+.shared-row .track-item .t-idx { width: 16px; text-align: center; font-size: 12px; color: var(--gold); opacity: 0.85; }
+.shared-row .track-item .t-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.shared-row .track-item .t-name { flex: none; font-size: 15px; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shared-row .track-item .t-by { font-size: 11.5px; letter-spacing: 0.08em; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--sans); }
+.shared-row .track-item .t-desc { flex: none; font-size: 11.5px; color: var(--faint); letter-spacing: 0.08em; align-self: center; }
+.shared-row .track-item.is-active .t-by { color: rgba(240, 195, 106, 0.8); }
+.shared-row .track-item.is-loading { opacity: 0.85; }
+.shared-del {
+  flex: none; padding: 0 11px; border-radius: 12px;
+  display: grid; place-items: center;
+  font-family: var(--serif); font-size: 11.5px; letter-spacing: 0.06em;
+  color: var(--faint);
+  border: 1px solid rgba(246, 220, 170, 0.1);
+  background: rgba(4, 8, 20, 0.3);
+  transition: color 0.3s, border-color 0.3s, background 0.3s;
+  white-space: nowrap;
+}
+.shared-del:hover { color: #ffc9b8; border-color: rgba(255, 170, 150, 0.4); background: rgba(255, 150, 130, 0.08); }
+.shared-del.is-armed { color: #ffd9cc; border-color: rgba(255, 170, 150, 0.55); background: rgba(255, 140, 120, 0.16); }
+.radio-empty { font-size: 12.5px; letter-spacing: 0.05em; color: var(--faint); line-height: 1.6; text-align: center; padding: 8px 4px 2px; }
+.radio-empty.is-hidden { display: none; }
+.radio-refresh-btn { padding: 9px 14px; font-size: 13px; }
+.radio-refresh-btn.is-busy { opacity: 0.55; pointer-events: none; }
+
 /* toggles */
 .toggle-row {
   display: flex; justify-content: space-between; align-items: center;
@@ -864,6 +929,8 @@ body.is-touch kbd { display: none; }
   .exit-bar { top: 122px; }
   body.in-cabin .toast-wrap { top: 178px; }
   .eyebrow { letter-spacing: 0.3em; }
+  .radio-input { font-size: 16px; }
+  .radio-upload-btn .btn-gold-inner { padding: 12px 16px; }
 }
 @media (max-height: 720px) {
   .panel { top: 76px; bottom: 92px; }

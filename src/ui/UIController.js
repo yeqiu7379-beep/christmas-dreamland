@@ -29,6 +29,10 @@ function fmtCardDate(ts) {
   const p = (n) => String(n).padStart(2, '0');
   return `${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+function fmtSec(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
 
 export class UIController {
   constructor(handlers) {
@@ -205,6 +209,35 @@ export class UIController {
     this.elToggleMusic.addEventListener('click', () => this._toggle(this.elToggleMusic, this.h.onToggleMusic));
     this.elToggleSfx.addEventListener('click', () => this._toggle(this.elToggleSfx, this.h.onToggleSfx));
     this.elToggleAmbience.addEventListener('click', () => this._toggle(this.elToggleAmbience, this.h.onToggleAmbience));
+
+    // ---------- dream radio · shared music box ----------
+    this.elSharedCount = $('sharedCount');
+    this.elSharedTitle = $('sharedTitle');
+    this.elSharedBy = $('sharedBy');
+    this.elSharedFile = $('sharedFile');
+    this.btnSharedPick = $('btnSharedPick');
+    this.elSharedProgress = $('sharedProgress');
+    this.elSharedProgressBar = $('sharedProgressBar');
+    this.elSharedStatusText = $('sharedStatusText');
+    this.elSharedTrackList = $('sharedTrackList');
+    this.elSharedEmpty = $('sharedEmpty');
+    this.btnSharedRefresh = $('btnSharedRefresh');
+    this._delArmId = null;
+    this._delArmTimer = 0;
+    this._lastRadio = null;
+    this.btnSharedPick.addEventListener('click', () => {
+      if (this.elSharedFile.disabled) return;
+      this.elSharedFile.click();
+    });
+    this.elSharedFile.addEventListener('change', () => {
+      const file = this.elSharedFile.files && this.elSharedFile.files[0];
+      this.elSharedFile.value = '';
+      if (!file) return;
+      this.h.onSharedUpload && this.h.onSharedUpload(file, this.elSharedTitle.value.trim(), this.elSharedBy.value.trim());
+    });
+    this.btnSharedRefresh.addEventListener('click', () => {
+      this.h.onSharedRefresh && this.h.onSharedRefresh();
+    });
 
     // ---------- settings panel ----------
     this.elQualitySeg = $('qualitySeg');
@@ -544,6 +577,151 @@ export class UIController {
       this.elSfxVol.value = Math.round(sfxVol * 100);
       this._paintRange(this.elSfxVol);
       this.elSfxVolVal.textContent = `${Math.round(sfxVol * 100)}%`;
+    }
+  }
+
+  // ---------- dream radio (shared music box) ----------
+  scrollToShared() {
+    const body = this.elSharedTrackList.closest('.panel-body');
+    const box = this.elSharedTrackList.closest('.radio-box');
+    if (!body || !box) return;
+    const br = body.getBoundingClientRect();
+    const r = box.getBoundingClientRect();
+    const top = Math.max(0, body.scrollTop + (r.top - br.top) - 8);
+    try { body.scrollTo({ top, behavior: 'smooth' }); } catch (e) { body.scrollTop = top; }
+  }
+  setRadioName(name) {
+    if (this.elSharedBy && name && !this.elSharedBy.value) this.elSharedBy.value = name;
+  }
+  showSharedError(text) {
+    this._radioErr = { text: String(text || '出了点小问题，请稍后再试'), until: Date.now() + 6500 };
+    if (this._lastRadio) this.refreshSharedMusic(this._lastRadio);
+    if (this._radioErrTimer) clearTimeout(this._radioErrTimer);
+    this._radioErrTimer = setTimeout(() => {
+      if (this._lastRadio) this.refreshSharedMusic(this._lastRadio);
+    }, 6800);
+  }
+  _clearDelArm() {
+    this._delArmId = null;
+    if (this._delArmTimer) { clearTimeout(this._delArmTimer); this._delArmTimer = 0; }
+  }
+  _armDel(id) {
+    this._delArmId = id;
+    if (this._delArmTimer) clearTimeout(this._delArmTimer);
+    this._delArmTimer = setTimeout(() => {
+      this._delArmId = null;
+      this._delArmTimer = 0;
+      if (this._lastRadio) this.refreshSharedMusic(this._lastRadio);
+    }, 6000);
+    if (this._lastRadio) this.refreshSharedMusic(this._lastRadio);
+  }
+
+  refreshSharedMusic({
+    tracks = [], activeId = null, playing = false, loadingId = null,
+    uploading = null, mineIds = null, status = 'ok', error = '', busy = false, max = 18,
+  } = {}) {
+    this._lastRadio = { tracks, activeId, playing, loadingId, uploading, mineIds, status, error, busy, max };
+
+    // skip the DOM rebuild when nothing visible changed (keeps periodic refreshes from stealing clicks)
+    const errOn = !!(this._radioErr && Date.now() < this._radioErr.until);
+    const sig = JSON.stringify([
+      tracks.map((t) => [t.id, t.title, t.by, t.dur]),
+      activeId, playing, loadingId,
+      uploading ? [Math.round((uploading.pct || 0) * 100), uploading.text, !!uploading.done] : null,
+      mineIds ? Array.from(mineIds).sort() : null,
+      status, error, busy, max, errOn ? this._radioErr.text : '', this._delArmId,
+    ]);
+    if (sig === this._radioSig) return;
+    this._radioSig = sig;
+
+    // header count
+    if (status === 'loading' && !tracks.length) this.elSharedCount.textContent = '连接中…';
+    else if (status === 'error' && !tracks.length) this.elSharedCount.textContent = '暂未连上';
+    else this.elSharedCount.textContent = tracks.length ? `${tracks.length} / ${max} 首` : '';
+
+    // upload progress / inline error
+    if (uploading) {
+      this.elSharedProgress.hidden = false;
+      this.elSharedProgressBar.style.width = `${Math.round((uploading.pct || 0) * 100)}%`;
+      this.elSharedStatusText.textContent = uploading.text || '';
+      this.elSharedStatusText.className = 'radio-status' + (uploading.done ? ' is-done' : '');
+    } else if (errOn) {
+      this.elSharedProgress.hidden = false;
+      this.elSharedProgressBar.style.width = '0%';
+      this.elSharedStatusText.textContent = this._radioErr.text;
+      this.elSharedStatusText.className = 'radio-status is-error';
+    } else {
+      this._radioErr = null;
+      this.elSharedProgress.hidden = true;
+    }
+    const uploadBusy = !!(uploading && !uploading.done);
+    this.btnSharedPick.classList.toggle('is-busy', uploadBusy);
+    this.elSharedFile.disabled = uploadBusy;
+    this.btnSharedPick.querySelector('.btn-gold-inner').textContent = uploadBusy ? '✦ 正在上传…' : '✧ 选择音频并上传';
+    this.btnSharedRefresh.classList.toggle('is-busy', !!busy);
+
+    // playlist
+    this.elSharedTrackList.innerHTML = '';
+    tracks.forEach((t) => {
+      const row = document.createElement('div');
+      row.className = 'shared-row';
+      const active = activeId === t.id;
+      const loadingThis = loadingId === t.id;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'track-item shared-item' + (active ? ' is-active' : '') + (loadingThis ? ' is-loading' : '');
+      const idx = document.createElement('span');
+      idx.className = 't-idx';
+      idx.textContent = loadingThis ? '…' : active && playing ? '♪' : '♫';
+      const main = document.createElement('span');
+      main.className = 't-main';
+      const name = document.createElement('span');
+      name.className = 't-name';
+      name.textContent = t.title || '未命名旋律';
+      const by = document.createElement('span');
+      by.className = 't-by';
+      by.textContent = `—— ${t.by || '雪夜旅人'} · ${fmtSec(t.dur)}`;
+      main.appendChild(name);
+      main.appendChild(by);
+      const desc = document.createElement('span');
+      desc.className = 't-desc';
+      desc.textContent = loadingThis ? '载入中…' : active ? (playing ? '播放中' : '已暂停') : '播放';
+      b.appendChild(idx);
+      b.appendChild(main);
+      b.appendChild(desc);
+      b.addEventListener('click', () => {
+        if (this.h.onSharedSelect) this.h.onSharedSelect(t.id);
+      });
+      row.appendChild(b);
+      if (mineIds && mineIds.has(t.id)) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        const armed = this._delArmId === t.id;
+        del.className = 'shared-del' + (armed ? ' is-armed' : '');
+        del.textContent = armed ? '确认移除' : '移除';
+        del.title = '从共享歌单移除（仅本机上传的音频可移除）';
+        del.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (this._delArmId === t.id) {
+            this._clearDelArm();
+            this.h.onSharedDelete && this.h.onSharedDelete(t.id);
+          } else {
+            this._armDel(t.id);
+          }
+        });
+        row.appendChild(del);
+      }
+      this.elSharedTrackList.appendChild(row);
+    });
+
+    // empty / status line
+    if (tracks.length || uploading || errOn) {
+      this.elSharedEmpty.classList.add('is-hidden');
+    } else {
+      this.elSharedEmpty.classList.remove('is-hidden');
+      if (status === 'loading') this.elSharedEmpty.textContent = '正在连接梦境电台…';
+      else if (status === 'error') this.elSharedEmpty.textContent = error || '暂时连不上梦境电台，点下方刷新再试一次';
+      else this.elSharedEmpty.textContent = '还没有人留下声音——你可以是第一个。';
     }
   }
 

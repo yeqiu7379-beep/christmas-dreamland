@@ -2,7 +2,7 @@
 
 **🔗 在线体验（GitHub Pages）：<https://yeqiu7379-beep.github.io/christmas-dreamland/>**
 
-一个可自由探索的 **互动式 3D 圣诞夜小镇**，使用 Three.js（本地打包，可离线运行）、原生 ES Modules、HTML5 / CSS3 与 Web Audio API 从零构建。全部音乐与音效由 Web Audio 实时合成；材质贴图与冷杉枝叶使用 CC0 真实照片扫描素材压缩内嵌（Poly Haven / ambientCG），其余辅助贴图由 Canvas 程序化绘制。
+一个可自由探索的 **互动式 3D 圣诞夜小镇**，使用 Three.js（本地打包，可离线运行）、原生 ES Modules、HTML5 / CSS3 与 Web Audio API 从零构建。全部音乐与音效由 Web Audio 实时合成；「梦境电台 · 共享音乐盒」还允许任何访客上传一段不超过 60 秒的短音频，浏览器会把它压成轻量 MP3 放进同一份共享歌单，所有来访者都能听见；材质贴图与冷杉枝叶使用 CC0 真实照片扫描素材压缩内嵌（Poly Haven / ambientCG），其余辅助贴图由 Canvas 程序化绘制。
 
 > 午夜蓝的雪夜、柔和的月光、温暖的金色窗灯、飘雪与极光——走进灯火，装点巨松，寻找藏起来的六份礼物，再推门去壁炉小屋烤烤火。
 
@@ -12,7 +12,7 @@
 
 | 方式 | 用什么 | 说明 |
 | --- | --- | --- |
-| 单文件离线版 | `dist/Christmas-Dreamland.html` | **双击即可打开，不用服务器、不用联网**。一个约 4.2 MB 的 HTML 文件，发给别人对方双击也能玩（电脑 / 手机浏览器均可）。首次打开需联网加载一次衬线字体，离线时会退回系统字体，不影响游玩。 |
+| 单文件离线版 | `dist/Christmas-Dreamland.html` | **双击即可打开，不用服务器、不用联网**。一个约 4.4 MB 的 HTML 文件，发给别人对方双击也能玩（电脑 / 手机浏览器均可）。首次打开需联网加载一次衬线字体，离线时会退回系统字体，不影响游玩。 |
 | 静态网站版 | `dist/site/` 整个文件夹 | 用于托管上线（GitHub Pages / Cloudflare Pages / Netlify / Vercel / 校园服务器等），作用与源码目录相同，只是不包含构建工具。 |
 | 本地源码运行 | 下文的 `start.bat` / `node server.mjs` | 开发与调试用。 |
 
@@ -122,6 +122,18 @@ python -m http.server 5173
 * 播放/暂停、上一首/下一首、曲目切换、音乐音量、音效音量、背景音乐 / 音效 / 环境氛围独立开关。
 * 所有交互音效（UI、挂饰、点亮、开礼、圣诞袜、雪橇铃、添柴等）均由 Web Audio 合成。
 
+### 📻 梦境电台 · 共享音乐盒（访客上传短音频）
+* 打开右下角「音乐」面板，顶部「正在播放」下方就是 **梦境电台**：填上可选的 **曲名** 与 **署名**，点「✧ 选择音频并上传」选一段本地音频（MP3 / WAV / M4A / OGG / FLAC / AAC 等，浏览器能解码的都可以），剩下的全自动完成。
+* **浏览器内压缩**：解码 → 自动截取前 **60 秒** → 混为单声道并重采样到 32 kHz → 柔和淡入淡出与响度统一 → 用 [lamejs](https://github.com/zhuker/lamejs)（纯 JS 的 LAME 编码器，LGPL-3.0，已放在 `vendor/lamejs/`）压成 **48 kbps 轻量 MP3**（每首约 300–360 KB，相当于一首 60 秒音频的 1/5 大小）。压缩、分片上传都有实时进度条；上传完成后会自动播放这首新音频。
+* **共享歌单**：音频以 base64 分片（每片 18 万字符）存进与心愿卡片相同的免注册公共文本库 textdb.online，歌单元数据存在一个共享 key（`src/systems/SharedMusicBox.js` 顶部的 `META_KEY`）；任何访客打开页面都会拉到同一份「梦境电台」列表，点一下即可点播——会先取回分片、解码为 AudioBuffer，再接入音乐总线播放。
+* **与内置曲目无缝共存**：点播共享音频时会自动让内置八音盒停奏并切换过来，共用同一个「音乐音量」滑块与「背景音乐」开关；点内置曲目就切回合成音乐；「上一首 / 下一首」与播完自动续播都在共享歌单内循环。列表项会显示「播放中 / 已暂停 / 载入中」。
+* **实时同步**：每 30 秒以及每次打开「音乐」面板时刷新歌单；发现别人新上传的音频会弹出提示。
+* **上传者本机可删**：在这台设备上传的音频右侧会出现「移除」按钮（再点一次「确认移除」生效），同时清理公共存储里的分片；别人设备上的同一首歌只读不可删。
+* **限额与清理**：每台设备每天最多上传 **3 首**（两次上传间隔 8 秒），共享歌单最多保留最近 **18 首**（超出时自动清掉最旧的分片）；单文件上限 80 MB。textdb.online 约 30 天无人访问会自动清理，所以当某个分片超过 15 天没被续期、又有访客点播它时，客户端会顺手把分片重写一遍续期。
+* **离线兜底**：上次拉到的歌单快照与「我上传过的」记录存在 localStorage，断网时仍能看到列表；点播需要联网取回音频。
+* **版权提示**：上传区自带提示「请只上传原创或你有权分享的声音」——这是一个人人可写的公共歌单，请不要上传商业歌曲原曲或未授权的音频。
+* 入口与依赖：`src/lib/audioEncode.js`（解码 / 裁剪 / 重采样 / lamejs 编码 / base64）、`src/systems/SharedMusicBox.js`（歌单读写、分片上传、点播缓存、限额）、`src/systems/AudioSystem.js`（`playShared / stopShared / onSharedStep / onSharedEnded`，共享音频走 `musicBus`）。
+
 ---
 
 ## 画质与性能
@@ -194,11 +206,14 @@ christmas-dreamland/
 ├── css/
 │   └── style.css              玻璃拟态 + 金色衬线 UI 样式
 ├── vendor/three/              Three.js r187 本地打包（build + 所需 addons）
+├── vendor/lamejs/             纯 JS MP3 编码器 lame.min.js（LGPL-3.0）+ LICENSE，供梦境电台压缩上传音频
 └── src/
     ├── main.js                入口：启动进度、主循环、事件编排
     ├── assets/
     │   ├── pbrData.js        内嵌的 CC0 PBR 贴图数据（WebP data URL，自动生成）
     │   └── treeData.js       内嵌的 CC0 冷杉小枝图集（颜色 / 透明 / 法线 / ARM，自动生成）
+    ├── lib/
+    │   └── audioEncode.js    梦境电台音频处理：解码 → 截取 ≤60 秒 → 单声道 32 kHz → 淡入淡出/响度 → MP3（lamejs）+ base64
     ├── core/
     │   ├── SceneManager.js    WebGL 渲染器、相机、后期链、画质预设、GPU 判档
     │   ├── PbrTextures.js    把 pbrData 解码为 Three 纹理 + 生成 PMREM 环境贴图
@@ -220,7 +235,8 @@ christmas-dreamland/
     │   ├── VolumetricLights.js 体积光束：街灯光锥（实例化）、巨树光晕柱与星光光柱
     │   ├── WeatherSystem.js   雪花着色器（含近镜头散景）、风、雾耦合、雪雾、天气预设
     │   ├── Particles.js       通用火花粒子池（开礼、烟花、挂饰、添柴）
-    │   ├── AudioSystem.js     Web Audio 合成：3 首曲子 + 环境 + 全部音效
+    │   ├── AudioSystem.js     Web Audio 合成：3 首曲子 + 环境 + 全部音效；共享音乐盒音频的播放通道
+    │   ├── SharedMusicBox.js  梦境电台：textdb 共享歌单读写、分片上传/校验重试、点播缓存、限额与续期
     │   └── InteractionSystem.js 环绕相机、WASD 漫游、碰撞、射线拾取
     ├── entities/
     │   ├── GiftSystem.js      6 份隐藏礼盒与开箱动画、祝福文案
@@ -241,7 +257,7 @@ node build-single.mjs
 
 会同时刷新：
 
-* `dist/Christmas-Dreamland.html` — 单文件离线版（esbuild 打包全部 JS、内联 CSS、去掉 importmap；因为内嵌了约 2.3 MB 的 CC0 PBR 贴图、约 0.25 MB 的冷杉枝叶图集与约 0.63 MB 的雪山天际线贴图，体积约 4.2 MB）
+* `dist/Christmas-Dreamland.html` — 单文件离线版（esbuild 打包全部 JS、内联 CSS、去掉 importmap；因为内嵌了约 2.3 MB 的 CC0 PBR 贴图、约 0.25 MB 的冷杉枝叶图集、约 0.63 MB 的雪山天际线贴图以及约 0.15 MB 的 lamejs MP3 编码器，体积约 4.4 MB）
 * `dist/site/` — 静态站点版（`index.html` + `css/` + `src/` + `vendor/` + `preview/og-cover.jpg`）
 
 或者把 `dist/site/` 整个文件夹拖到 Netlify Drop / Cloudflare Pages 等静态托管即可（`index.html` 里的 `og:image` / `og:url` 目前指向 GitHub Pages 地址，换域名时记得同步改一下）。
@@ -273,3 +289,6 @@ node deploy-github.mjs              # 上传 dist/site 到 yeqiu7379-beep/christ
 * **没有声音？** 浏览器要求用户手势后才能播放音频——点击“推门而入”即会启动音频；请检查系统音量以及音乐面板的开关与音量滑块。
 * **觉得卡顿？** 在“设置”中切换到「流畅」，或关闭 Bloom / 月光阴影。
 * **心愿卡片存在哪里？会一直保留吗？** 卡片保存在公共文本存储 textdb.online 的一个共享 key 上（`src/entities/WishCardSystem.js` 顶部的 `STORE_KEY`），免注册、无需服务器；该服务会在大约 30 天无人访问后自动清理这份数据，且每台设备每天最多写 20 张（两次提交间隔 5 秒）。如果以后要长期保存，可以把 `STORE_KEY` 换成自己的存储服务地址（文件顶部的 `_readRemote` / `_writeRemote` 两个方法就是全部读写逻辑）。
+* **梦境电台（共享音乐盒）能传多大的音频？要花钱吗？** 不用注册、不用服务器、零成本：上传时浏览器会先把音频截取前 60 秒并压成约 300–360 KB 的 48 kbps 单声道 MP3，再分片存到 textdb.online。每台设备每天最多传 3 首，共享歌单最多保留最近 18 首，30 天无人访问会被服务方清理（有人点播会自动续期）。只能在**上传它的那台设备**上移除，换设备后只能听不能删。如果以后想放整曲高音质（例如 3–5 分钟的原曲），需要换成对象存储（如 Cloudflare R2 / 阿里云 OSS），把 `SharedMusicBox.js` 里的 `_writeKey / _readMeta / _writeMeta` 换掉即可，其余逻辑不用改。
+* **为什么我上传的音频听起来像「单声道电台」？** 为了把体积压到最小（一首 60 秒只有普通 MP3 的约 1/5），共享音乐盒统一转为单声道 32 kHz / 48 kbps，适合短旋律、清唱、八音盒、环境声；如果以后要多首高保真音频，再按上一条换对象存储即可。
+* **第三方库许可**：[lamejs](https://github.com/zhuker/lamejs) 1.2.1（MP3 编码，LGPL-3.0，许可文件见 `vendor/lamejs/LICENSE`）；Three.js（MIT）；其余贴图 / HDRI 为 Poly Haven、ambientCG 的 CC0 素材及 Pexels 免费许可照片（见上文「写实材质」与「雪山细化阶段」）。

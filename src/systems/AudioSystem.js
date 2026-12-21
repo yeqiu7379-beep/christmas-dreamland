@@ -111,6 +111,17 @@ export class AudioSystem {
     this._windLevel = 0.3;
     this._blizzard = 0;
     this._fireLevel = 0;
+
+    // shared music box playback (audience-uploaded clips)
+    this.mode = 'synth'; // 'synth' | 'shared'
+    this.sharedTrack = null; // { id, title, by, dur }
+    this._sharedBuf = null;
+    this._sharedSrc = null;
+    this._sharedGain = null;
+    this._sharedStartAt = 0; // ctx.currentTime − offset of the running clip
+    this._sharedOffset = 0; // seconds into the clip (resume point when paused)
+    this.onSharedEnded = null; // clip finished naturally → main advances to the next shared clip
+    this.onSharedStep = null; // prev/next pressed while a shared clip is selected (dir: -1 | +1)
   }
 
   /** Must be called from a user gesture */
@@ -303,6 +314,7 @@ export class AudioSystem {
   // ============================================================
   _schedule() {
     if (!this.ready || !this.playing || this.ctx.state !== 'running') return;
+    if (this.mode !== 'synth') return; // a shared clip is playing through musicBus instead
     const ctx = this.ctx, track = TRACKS[this.trackIndex];
     const sec = 60 / track.bpm;
     const horizon = ctx.currentTime + 0.32;
@@ -377,6 +389,10 @@ export class AudioSystem {
   // Public control API
   // ============================================================
   get nowPlaying() {
+    if (this.mode === 'shared' && this.sharedTrack) {
+      const s = this.sharedTrack;
+      return { index: -1, id: s.id, shared: true, title: s.title, sub: `梦境电台 · ${s.by}`, playing: this.playing && this.musicOn };
+    }
     const t = TRACKS[this.trackIndex];
     return { index: this.trackIndex, id: t.id, title: t.title, sub: t.sub, playing: this.playing && this.musicOn };
   }
@@ -395,7 +411,7 @@ export class AudioSystem {
     if (!this.ready) return;
     if (on && this.playing) {
       this.ctx.resume();
-      this._loopStart = this.ctx.currentTime + 0.15; this._idx = 0;
+      if (this.mode === 'synth') { this._loopStart = this.ctx.currentTime + 0.15; this._idx = 0; }
     }
     this.musicBus.gain.setTargetAtTime(on && this.playing ? this.musicVol * 0.62 : 0, this.ctx.currentTime, 0.15);
     this._emit();
@@ -412,17 +428,31 @@ export class AudioSystem {
     if (!this.ready) return;
     if (this.ctx.state === 'suspended') this.ctx.resume();
     this.playing = true;
-    this._loopStart = this.ctx.currentTime + 0.12; this._idx = 0;
+    if (this.mode === 'shared' && this._sharedBuf) {
+      const dur = this._sharedBuf.duration || 0;
+      if (this._sharedOffset >= dur - 0.12) this._sharedOffset = 0;
+      this._startSharedSrc(0.16);
+    } else {
+      this._loopStart = this.ctx.currentTime + 0.12; this._idx = 0;
+    }
     this.musicBus.gain.setTargetAtTime(this.musicOn ? this.musicVol * 0.62 : 0, this.ctx.currentTime, 0.15);
     this._emit();
   }
   pause() {
     this.playing = false;
-    if (this.ready) this.musicBus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.12);
+    if (this.ready) {
+      if (this.mode === 'shared' && this._sharedSrc) {
+        const dur = this._sharedBuf ? this._sharedBuf.duration || 0 : 0;
+        this._sharedOffset = Math.min(dur, Math.max(0, this.ctx.currentTime - this._sharedStartAt));
+        this._stopSharedSrc(0.12);
+      }
+      this.musicBus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.12);
+    }
     this._emit();
   }
   toggle() { this.playing ? this.pause() : this.play(); }
   selectTrack(i, autoplay = true) {
+    if (this.mode === 'shared') this._leaveShared();
     this.trackIndex = ((i % TRACKS.length) + TRACKS.length) % TRACKS.length;
     if (this.ready) {
       this._loopStart = this.ctx.currentTime + 0.12; this._idx = 0;
@@ -431,8 +461,104 @@ export class AudioSystem {
     } else if (autoplay) { this.playing = true; }
     this._emit();
   }
-  next() { this.selectTrack(this.trackIndex + 1); }
-  prev() { this.selectTrack(this.trackIndex - 1); }
+  next() {
+    if (this.mode === 'shared') { if (this.onSharedStep) this.onSharedStep(1); return; }
+    this.selectTrack(this.trackIndex + 1);
+  }
+  prev() {
+    if (this.mode === 'shared') { if (this.onSharedStep) this.onSharedStep(-1); return; }
+    this.selectTrack(this.trackIndex - 1);
+  }
+
+  // ------------------------------------------------------------
+  // Shared music box clips (decoded AudioBuffer through musicBus)
+  // ------------------------------------------------------------
+  /** Start (or switch to) a shared clip; it inherits music volume & the music toggle. */
+  playShared(meta, buffer) {
+    if (!this.ready || !buffer) return;
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    this._stopSharedSrc(0.12);
+    this.mode = 'shared';
+    this.sharedTrack = { id: meta.id, title: meta.title, by: meta.by, dur: meta.dur };
+    this._sharedBuf = buffer;
+    this._sharedOffset = 0;
+    this.playing = true;
+    this._startSharedSrc(0.28);
+    this.musicBus.gain.setTargetAtTime(this.musicOn ? this.musicVol * 0.62 : 0, this.ctx.currentTime, 0.14);
+    this._emit();
+  }
+
+  /** Stop whatever shared clip is playing and go back to the synthesized soundtrack. */
+  stopShared(resumeSynth = true) {
+    if (this.mode !== 'shared') return;
+    this._leaveShared();
+    if (this.ready) {
+      if (resumeSynth && this.playing) {
+        this._loopStart = this.ctx.currentTime + 0.12; this._idx = 0;
+        this.musicBus.gain.setTargetAtTime(this.musicOn ? this.musicVol * 0.62 : 0, this.ctx.currentTime, 0.15);
+      } else {
+        this.musicBus.gain.setTargetAtTime(0, this.ctx.currentTime, 0.12);
+      }
+    }
+    this._emit();
+  }
+
+  _leaveShared() {
+    this._stopSharedSrc(0.14);
+    this.mode = 'synth';
+    this.sharedTrack = null;
+    this._sharedBuf = null;
+    this._sharedOffset = 0;
+  }
+
+  _startSharedSrc(fade = 0.2) {
+    const ctx = this.ctx;
+    const buf = this._sharedBuf;
+    if (!buf) return;
+    const dur = buf.duration || 0;
+    const off = Math.max(0, Math.min(this._sharedOffset, Math.max(0, dur - 0.06)));
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    const t = ctx.currentTime;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(1, t + fade);
+    src.connect(g).connect(this.musicBus);
+    this._sharedSrc = src;
+    this._sharedGain = g;
+    this._sharedStartAt = t - off;
+    this._sharedOffset = off;
+    src.onended = () => {
+      // only a natural end still has this source registered; intentional stops detach it first
+      if (this._sharedSrc !== src) return;
+      this._sharedSrc = null;
+      this._sharedGain = null;
+      this._sharedOffset = 0;
+      if (this.mode === 'shared' && this.playing && this.onSharedEnded) {
+        try { this.onSharedEnded(this.sharedTrack); } catch (e) { /* noop */ }
+      }
+    };
+    src.start(t, off);
+  }
+
+  _stopSharedSrc(fade = 0.14) {
+    const src = this._sharedSrc;
+    const g = this._sharedGain;
+    this._sharedSrc = null;
+    this._sharedGain = null;
+    if (!src) return;
+    try {
+      const t = this.ctx.currentTime;
+      if (g) {
+        g.gain.cancelScheduledValues(t);
+        g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), t);
+        g.gain.linearRampToValueAtTime(0.0001, t + fade);
+        src.stop(t + fade + 0.03);
+      } else {
+        src.stop();
+      }
+    } catch (e) { /* already stopped */ }
+  }
 
   _emit() {
     if (this.onStateChange) this.onStateChange(this.nowPlaying);
