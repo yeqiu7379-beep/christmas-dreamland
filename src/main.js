@@ -202,9 +202,24 @@ class ChristmasDreamland {
     await sleep(260);
     this.ui.finishLoading();
 
+    // The distant snow ranges stream in one layer per frame right after the
+    // loader finishes: they never delay the "进入" button, and by the time
+    // the intro fades out the full mountain ring is already standing.
+    this._queueMountains();
+
     this._last = performance.now();
     this._loop = this._loop.bind(this);
     requestAnimationFrame(this._loop);
+  }
+
+  /** Build the 3D snow ranges layer-by-layer in the background (near → wall → far). */
+  _queueMountains() {
+    const step = () => {
+      if (!this.world || this.world.mountainsBuilt()) return;
+      this.world.buildMountainsStep();
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   // ============================================================
@@ -693,6 +708,10 @@ class ChristmasDreamland {
   _onEnter() {
     if (this.entered) return;
     this.entered = true;
+    // finish any pending snow-range layers before the intro curtain lifts
+    if (this.world && !this.world.mountainsBuilt()) {
+      while (!this.world.mountainsBuilt()) this.world.buildMountainsStep();
+    }
     // audio needs the gesture
     try {
       this.audio.init();

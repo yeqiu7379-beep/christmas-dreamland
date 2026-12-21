@@ -138,6 +138,17 @@ export class World {
   /** Smooth camera height helper re-exported for main */
   walkHeight(x, z) { return walkHeight(x, z); }
 
+  /** Build one distant snow-range layer (called per frame after the loader ends on phones) */
+  buildMountainsStep() {
+    const m = this.decorations && this.decorations.mountains;
+    return m ? m.buildNext() : null;
+  }
+
+  mountainsBuilt() {
+    const m = this.decorations && this.decorations.mountains;
+    return !m || m.isBuilt;
+  }
+
   /** Forward quality preset to detail-heavy systems */
   applyQuality(key) {
     if (this.decorations.applyQuality) this.decorations.applyQuality(key);

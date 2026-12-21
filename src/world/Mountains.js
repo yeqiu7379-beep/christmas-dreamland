@@ -250,6 +250,14 @@ const FRAG = /* glsl */`
     // the ribs lean and merge as they run down the snow face.
     vec2 shA = vec2(h * 0.020, h * 0.011);
     float sA = fbmA(ring + shA);
+#ifdef LITE
+    // phone-lite path: the same formula as uDetail = 0, but compiled without
+    // the detail branches and two faint secondary noise fields — half the
+    // per-pixel noise work and a smaller shader for mobile GPU compilers.
+    float streak = sA;                               // 0..1
+    float emboss = (streak - 0.5) * 0.30;
+    float crestLine = 0.0;
+#else
     float sB = sA;
     if (uDetail > 0.5) {
       sB = fbmA(ring * 2.35 + vec2(uSeed * 3.7, h * 0.036));
@@ -269,14 +277,20 @@ const FRAG = /* glsl */`
       float crest = 1.0 - smoothstep(0.0, 0.070, abs(streak - 0.74));
       crestLine = crest * crest;
     }
+#endif
     float creaseLine = 1.0 - smoothstep(0.0, 0.050, abs(streak - 0.40));   // thin dark couloir lines
     float blotch = fbmA(q * 0.0125 + vec2(h * 0.006, uSeed * 1.3));        // broad soft patches
     float grain = vn(q * 0.21 + vec2(h * 0.17, uSeed));
+#ifdef LITE
+    float crossLine = 0.0;
+    float cloudShade = blotch;
+#else
     // faint cross wrinkles sweeping over the face
     float cw = fbmA(q * 0.0105 + vec2(h * 0.024, uSeed * 2.3));
     float crossLine = 1.0 - smoothstep(0.0, 0.055, abs(cw - 0.5));
     // big soft drifting shadow patches
     float cloudShade = fbmA(q * 0.0042 + vec2(uSeed * 5.1, h * 0.003));
+#endif
 
     // ---- snow vs rock: the snow sheet stays unbroken; rock only breaks
     // through where the face is genuinely steep (thin ribs / crag bands) ----
@@ -370,50 +384,71 @@ const LAYERS = [
 ];
 
 export class Mountains {
-  constructor(parent, moonDir) {
+  constructor(parent, moonDir, qualityKey = 'high') {
     this.group = new THREE.Group();
     this.group.name = 'MountainRanges';
     parent.add(this.group);
     const md = (moonDir ? moonDir.clone() : new THREE.Vector3(-0.42, 0.5, -0.76)).normalize();
+    this.moonDir = md;
     // soft sky-glow key light falling on the snow wall from the aurora side
-    const fillDir = new THREE.Vector3(0.36, 0.52, 0.93).normalize();
+    this.fillDir = new THREE.Vector3(0.36, 0.52, 0.93).normalize();
     this.layers = [];
-
-    for (const def of LAYERS) {
-      const geo = buildRangeGeometry(def);
-      const mat = new THREE.ShaderMaterial({
-        uniforms: {
-          uMoonDir: { value: md },
-          uMoonCol: { value: new THREE.Vector3(...def.moon) },
-          uFillDir: { value: fillDir },
-          uFillCol: { value: new THREE.Vector3(...def.fill) },
-          uSkyCol: { value: new THREE.Vector3(...def.sky) },
-          uRockA: { value: new THREE.Vector3(...def.rockA) },
-          uRockB: { value: new THREE.Vector3(...def.rockB) },
-          uSnowCol: { value: new THREE.Vector3(...def.snow) },
-          uHazeCol: { value: new THREE.Vector3(...def.haze) },
-          uHazeK: { value: def.hazeK },
-          uMistY: { value: def.mistY },
-          uMistH: { value: def.mistH },
-          uMistK: { value: def.mistK },
-          uSnowLine: { value: def.snowLine },
-          uSnowSpan: { value: def.snowSpan },
-          uSnowCover: { value: def.snowCover },
-          uDetail: { value: 1 },
-          uSeed: { value: def.seedF },
-        },
-        vertexShader: VERT,
-        fragmentShader: FRAG,
-        fog: false,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.name = 'Range_' + def.key;
-      mesh.frustumCulled = false;
-      mesh.matrixAutoUpdate = false;
-      this.group.add(mesh);
-      this.layers.push({ def, mesh, mat });
-    }
+    this.qualityKey = qualityKey;
     this.nearDef = LAYERS[0];
+    // NOTE: geometry is built lazily via buildNext() / buildAll() — on phones
+    // the ranges are streamed in one layer per frame after the loader ends,
+    // so they never sit on the critical path to the "进入" button.
+  }
+
+  /** True once every range layer has been built */
+  get isBuilt() { return this.layers.length >= LAYERS.length; }
+
+  /** Build the next range layer (foothills → great wall → far range). */
+  buildNext() {
+    const i = this.layers.length;
+    if (i >= LAYERS.length) return null;
+    const def = LAYERS[i];
+    const geo = buildRangeGeometry(def);
+    const lite = this.qualityKey === 'low';
+    const mat = new THREE.ShaderMaterial({
+      defines: lite ? { LITE: 1 } : {},
+      uniforms: {
+        uMoonDir: { value: this.moonDir },
+        uMoonCol: { value: new THREE.Vector3(...def.moon) },
+        uFillDir: { value: this.fillDir },
+        uFillCol: { value: new THREE.Vector3(...def.fill) },
+        uSkyCol: { value: new THREE.Vector3(...def.sky) },
+        uRockA: { value: new THREE.Vector3(...def.rockA) },
+        uRockB: { value: new THREE.Vector3(...def.rockB) },
+        uSnowCol: { value: new THREE.Vector3(...def.snow) },
+        uHazeCol: { value: new THREE.Vector3(...def.haze) },
+        uHazeK: { value: def.hazeK },
+        uMistY: { value: def.mistY },
+        uMistH: { value: def.mistH },
+        uMistK: { value: def.mistK },
+        uSnowLine: { value: def.snowLine },
+        uSnowSpan: { value: def.snowSpan },
+        uSnowCover: { value: def.snowCover },
+        uDetail: { value: lite ? 0 : 1 },
+        uSeed: { value: def.seedF },
+      },
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      fog: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'Range_' + def.key;
+    mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
+    this.group.add(mesh);
+    this.layers.push({ def, mesh, mat });
+    return mesh;
+  }
+
+  /** Build every remaining layer synchronously (used when finishing instantly). */
+  buildAll() {
+    while (!this.isBuilt) this.buildNext();
+    return this;
   }
 
   /** Terrain height of the near foothill ring (for planting treelines on it) */
@@ -421,9 +456,18 @@ export class Mountains {
     return rangeHeight(this.nearDef, x, z);
   }
 
-  /** Quality scaling: drop the per-pixel detail noise on low-end devices */
+  /** Quality scaling: low/medium drop the detail noise (and swap to the lite shader on low) */
   applyQuality(key) {
-    const detail = key === 'low' ? 0 : 1;
-    for (const l of this.layers) l.mat.uniforms.uDetail.value = detail;
+    this.qualityKey = key;
+    const lite = key === 'low';
+    const detail = lite ? 0 : 1;
+    for (const l of this.layers) {
+      const wasLite = !!(l.mat.defines && l.mat.defines.LITE);
+      if (wasLite !== lite) {
+        l.mat.defines = lite ? { LITE: 1 } : {};
+        l.mat.needsUpdate = true;
+      }
+      l.mat.uniforms.uDetail.value = detail;
+    }
   }
 }
